@@ -1,11 +1,10 @@
-import type { Interaction } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 import type { AccessRule } from '../../src/core/permissions.js';
 import { isAllowed, memberRoleIds } from '../../src/discord/access.js';
+import { fakeMember as member } from '../support/discord.js';
 
 const roles = { bureau: '2000' };
 const rule: AccessRule = { anyOf: ['bureau'] };
-const member = (value: unknown) => value as Interaction['member'];
 
 describe('isAllowed', () => {
 	it('accepte un membre qui a l’un des rôles de la règle', () => {

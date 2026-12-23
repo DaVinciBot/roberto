@@ -4,10 +4,12 @@
  */
 
 import {
+	MessageFlags,
 	PermissionsBitField,
 	type Guild,
 	type Interaction,
 	type InteractionDeferReplyOptions,
+	type InteractionReplyOptions,
 	type TextChannel
 } from 'discord.js';
 import { vi } from 'vitest';
@@ -37,6 +39,12 @@ function discordError(code: number): Error {
 	return Object.assign(new Error('Erreur de l’API Discord'), { name: 'DiscordAPIError', code });
 }
 
+/** Ce que les membres voient d'une réponse. */
+export interface SentMessage {
+	readonly content: string | undefined;
+	readonly private: boolean;
+}
+
 /** Réponses d'une interaction : comme Discord, elle ne se prend en charge qu'une fois. */
 function fakeResponses() {
 	const state = {
@@ -45,6 +53,9 @@ function fakeResponses() {
 		responded: false,
 		ephemeral: null as boolean | null
 	};
+	const sent: SentMessage[] = [];
+	/** Visibilité de l'attente affichée par `deferReply`, tant que rien ne l'a remplacée. */
+	let placeholder: { private: boolean } | undefined;
 	const acknowledge = (change: Partial<typeof state>): Promise<void> => {
 		if (state.replied || state.deferred || state.responded) {
 			return Promise.reject(discordError(40060));
@@ -52,27 +63,47 @@ function fakeResponses() {
 		Object.assign(state, change);
 		return Promise.resolve();
 	};
+	const record = ({ content, flags }: InteractionReplyOptions, inherited = placeholder) => {
+		sent.push({ content, private: inherited?.private ?? flags === MessageFlags.Ephemeral });
+	};
 	return {
 		state,
-		reply: vi.fn((_message: unknown) => acknowledge({ replied: true })),
-		deferReply: vi.fn((options?: InteractionDeferReplyOptions) =>
-			acknowledge({ deferred: true, ephemeral: options?.flags !== undefined })
-		),
-		deferUpdate: vi.fn(() => acknowledge({ deferred: true })),
+		sent,
+		reply: vi.fn(async (message: InteractionReplyOptions) => {
+			await acknowledge({ replied: true });
+			record(message);
+		}),
+		deferReply: vi.fn(async (options?: InteractionDeferReplyOptions) => {
+			const hidden = options?.flags === MessageFlags.Ephemeral;
+			await acknowledge({ deferred: true, ephemeral: hidden });
+			placeholder = { private: hidden };
+		}),
 		respond: vi.fn((_choices: unknown) => acknowledge({ responded: true })),
-		followUp: vi.fn((_message: unknown) => {
+		/** Le premier après `deferReply` remplace l'attente : Discord ignore alors `Ephemeral`. */
+		followUp: vi.fn((message: InteractionReplyOptions) => {
+			record(message);
+			placeholder = undefined;
 			state.replied = true;
 			return Promise.resolve();
 		}),
-		deleteReply: vi.fn(() => Promise.resolve())
+		deleteReply: vi.fn(() => {
+			placeholder = undefined;
+			return Promise.resolve();
+		}),
+		/** Réponses qui modifient le message du composant : elles n'existent que pour lui. */
+		componentOnly: {
+			deferUpdate: vi.fn(() => acknowledge({ deferred: true })),
+			update: vi.fn((_message: unknown) => acknowledge({ replied: true }))
+		}
 	};
 }
 
 export function fakeInteraction(options: FakeInteractionOptions = {}) {
 	const { kind = 'slash', guildId = GUILD_ID, roleIds = [BUREAU_ROLE_ID] } = options;
-	const { state, ...responses } = fakeResponses();
+	const { state, sent, componentOnly, ...responses } = fakeResponses();
+	const isComponent = kind === 'button' || kind === 'menu' || kind === 'modal';
 	const roles = { cache: new Map(roleIds.map((id) => [id, { id }])) };
-	const interaction = Object.assign(state, responses, {
+	const interaction = Object.assign(state, responses, isComponent ? componentOnly : {}, {
 		id: '3000',
 		guildId,
 		user: { id: options.userId ?? '4000' },
@@ -91,7 +122,17 @@ export function fakeInteraction(options: FakeInteractionOptions = {}) {
 		isAnySelectMenu: () => kind === 'menu',
 		isModalSubmit: () => kind === 'modal'
 	});
-	return { interaction: interaction as unknown as Interaction, ...responses };
+	return {
+		interaction: interaction as unknown as Interaction,
+		sent,
+		...responses,
+		...componentOnly
+	};
+}
+
+/** Membre d'une forme quelconque, pour éprouver la lecture de ses rôles. */
+export function fakeMember(value: unknown): Interaction['member'] {
+	return value as Interaction['member'];
 }
 
 export function fakeGuild(): Guild {

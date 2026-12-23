@@ -1,4 +1,4 @@
-import { MessageFlags } from 'discord.js';
+import { MessageFlags, type ButtonInteraction, type ChatInputCommandInteraction } from 'discord.js';
 import { expect, vi } from 'vitest';
 import type { Alerter } from '../../src/core/alerter.js';
 import { createI18n } from '../../src/core/i18n.js';
@@ -60,7 +60,7 @@ export const notAllowed = privately(i18n.public('core:error.notAllowed'));
 
 /** Un module dont la commande `clear` fait ce qu'on lui demande. */
 export function moduleWhose(
-	execute: (fake: unknown, ctx: InteractionContext) => Promise<void>,
+	execute: (interaction: ChatInputCommandInteraction, ctx: InteractionContext) => Promise<void>,
 	extra: object = {}
 ): ModuleDefinition {
 	return moduleOf({ commands: [{ ...command, kind: 'slash', execute, ...extra }] });
@@ -84,4 +84,13 @@ export function called(spies: ReturnType<typeof spiedModule>['spies']): string[]
 	return Object.entries(spies)
 		.filter(([, spy]) => spy.mock.calls.length > 0)
 		.map(([name]) => name);
+}
+
+/** Un module dont le bouton `menage:confirm` fait ce qu'on lui demande. */
+export function moduleWhoseButton(
+	execute: (interaction: ButtonInteraction) => Promise<void>
+): ModuleDefinition {
+	return moduleOf({
+		components: [{ ...component, kind: 'button', execute: (interaction) => execute(interaction) }]
+	});
 }

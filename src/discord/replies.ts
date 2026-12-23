@@ -1,10 +1,26 @@
 /* Réponses d'erreur, toujours privées, et signalement des échecs. */
 
-import { MessageFlags, type InteractionReplyOptions, type RepliableInteraction } from 'discord.js';
+import {
+	MessageFlags,
+	RESTJSONErrorCodes,
+	type InteractionReplyOptions,
+	type RepliableInteraction
+} from 'discord.js';
 import { randomUUID } from 'node:crypto';
 import type { Alerter } from '../core/alerter.js';
 import { describeError } from '../core/errors.js';
 import type { Logger } from '../core/logger.js';
+
+/** Retire l'attente, sauf si elle a déjà disparu. Tout autre échec interdit de répondre. */
+async function removePlaceholder(interaction: RepliableInteraction): Promise<void> {
+	try {
+		await interaction.deleteReply();
+	} catch (error) {
+		if (describeError(error).code !== RESTJSONErrorCodes.UnknownMessage) {
+			throw error;
+		}
+	}
+}
 
 export async function replyPrivately(
 	interaction: RepliableInteraction,
@@ -22,7 +38,7 @@ export async function replyPrivately(
 	// Après une attente publique, Discord ignore `Ephemeral` au premier `followUp` :
 	// il remplacerait l'attente, à la vue de tous. On la retire d'abord.
 	if (!interaction.replied && interaction.ephemeral === false) {
-		await interaction.deleteReply();
+		await removePlaceholder(interaction);
 	}
 	await interaction.followUp(message);
 }

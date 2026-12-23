@@ -143,6 +143,24 @@ const leaks: [string, (logger: Log) => void][] = [
 	]
 ];
 
+describe('describeError face à une erreur piégée', () => {
+	const trap = () => {
+		throw new Error('Alice');
+	};
+
+	it.each(['name', 'code'])('ne lève pas quand lire `%s` lève', (property) => {
+		const error = Object.defineProperty(new Error('Alice'), property, { get: trap });
+
+		expect(describeError(error)).toEqual({ name: 'UnreadableError' });
+	});
+
+	it('ne recopie pas un nom qui n’est pas un texte', () => {
+		const error = Object.assign(new Error('Alice'), { name: { contenu: 'Alice' } });
+
+		expect(describeError(error)).toEqual({ name: 'UnreadableError' });
+	});
+});
+
 describe('createLogger face à une erreur brute', () => {
 	describe.each([
 		['racine', (logger: Log): Log => logger],

@@ -80,7 +80,9 @@ function refusal(
 	if (missing.length === 0) {
 		return undefined;
 	}
-	const permission = missing.map((name) => t(`core:permission.${name}`)).join(', ');
+	const permission = missing
+		.map((name) => t('core:error.quotedPermission', { permission: t(`core:permission.${name}`) }))
+		.join(', ');
 	return t('core:error.missingPermission', { permission });
 }
 

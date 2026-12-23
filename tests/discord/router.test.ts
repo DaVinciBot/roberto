@@ -185,16 +185,18 @@ describe('permissions du bot', () => {
 	it('nomme la permission qui manque au bot', async () => {
 		const reply = await missing({ appPermissions: ['EmbedLinks'] });
 		const text = i18n.public('core:error.missingPermission', {
-			permission: 'Envoyer des messages'
+			permission: '« Envoyer des messages »'
 		});
 
 		expect(reply).toHaveBeenCalledExactlyOnceWith(privately(text));
+		expect(text).toContain('« Envoyer des messages »');
+		expect(text).not.toContain('la permission');
 	});
 
 	it('les nomme toutes quand il en manque plusieurs', async () => {
 		const reply = await missing({ appPermissions: [] });
 		const text = i18n.public('core:error.missingPermission', {
-			permission: 'Envoyer des messages, Intégrer des liens'
+			permission: '« Envoyer des messages », « Intégrer des liens »'
 		});
 
 		expect(reply).toHaveBeenCalledExactlyOnceWith(privately(text));
