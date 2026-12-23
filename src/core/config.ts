@@ -19,7 +19,10 @@ export interface Config {
 const PORT_MESSAGE = 'doit être un entier entre 1 et 65535';
 const URL_MESSAGE = 'doit être une URL http(s)';
 
-const httpUrl = z.url({ protocol: /^https?$/, error: URL_MESSAGE });
+const httpUrl = z.url({
+	protocol: /^https?$/,
+	error: (issue) => (issue.input === undefined ? 'variable requise' : URL_MESSAGE)
+});
 
 const discordId = z
 	.string({ error: 'variable requise' })

@@ -194,3 +194,161 @@ describe('createLogger face à une erreur brute', () => {
 		expect(output()).not.toMatch(/Alice|stack|cause|requestBody/);
 	});
 });
+
+const nested: [string, (logger: Log) => void][] = [
+	[
+		'dans un objet',
+		(logger) => {
+			logger.error({ ctx: { err: apiError() } }, 'échec');
+		}
+	],
+	[
+		'dans un tableau',
+		(logger) => {
+			logger.error({ errors: [apiError()] }, 'échec');
+		}
+	],
+	[
+		'au fond',
+		(logger) => {
+			logger.error({ a: { b: [{ c: apiError() }] } }, 'échec');
+		}
+	],
+	[
+		'tableau en premier argument',
+		(logger) => {
+			logger.error([apiError(), { e: apiError() }]);
+		}
+	],
+	[
+		'interpolée dans un objet',
+		(logger) => {
+			logger.error({}, '%o', { e: apiError() });
+		}
+	],
+	[
+		'via toJSON',
+		(logger) => {
+			logger.error({ a: { toJSON: () => ({ e: apiError() }) } });
+		}
+	],
+	[
+		'champ fixe',
+		(logger) => {
+			logger.child({ reason: apiError() }).error('échec');
+		}
+	],
+	[
+		'champ fixe imbriqué',
+		(logger) => {
+			logger.child({ ctx: [apiError()] }).error('échec');
+		}
+	],
+	[
+		'petit-enfant',
+		(logger) => {
+			logger.child({}).child({ reason: apiError() }).error('échec');
+		}
+	],
+	[
+		'setBindings',
+		(logger) => {
+			const child = logger.child({});
+			child.setBindings({ reason: apiError() });
+			child.error('échec');
+		}
+	]
+];
+
+describe('createLogger face à une erreur imbriquée', () => {
+	it.each(nested)('n’écrit que le nom et le code : %s', (_, write) => {
+		const { logger, output } = capture();
+
+		write(logger);
+
+		expect(output()).toContain('50013');
+		expect(output()).not.toMatch(/Alice|stack|cause|requestBody/);
+	});
+
+	it('garde un tableau et nettoie ses éléments', () => {
+		const lines: unknown[] = [];
+		const logger = createLogger('info', { write: (line: string) => lines.push(JSON.parse(line)) });
+
+		logger.info([apiError(), 'deux']);
+
+		expect(lines[0]).toMatchObject({ '0': { name: 'Error', code: 50013 }, '1': 'deux' });
+	});
+
+	it('survit aux cycles et borne la profondeur', () => {
+		const { logger, output } = capture();
+		const cycle: Record<string, unknown> = { id: 1 };
+		cycle.self = cycle;
+		let deep: unknown = { e: apiError(), texte: 'Alice' };
+		for (let index = 0; index < 20; index += 1) {
+			deep = { deep };
+		}
+
+		logger.info({ cycle, deep });
+		logger.child({ cycle }).info('enfant');
+
+		expect(output()).toContain('[tronqué]');
+		expect(output()).not.toContain('Alice');
+	});
+
+	it('n’échoue pas sur un accesseur qui lève', () => {
+		const { logger, output } = capture();
+		const trap = {
+			get value(): string {
+				throw new Error('Alice');
+			}
+		};
+
+		logger.info({ trap }, 'suite');
+
+		expect(output()).toContain('suite');
+		expect(output()).not.toContain('Alice');
+	});
+
+	it('ne touche ni aux dates, ni aux valeurs simples, ni à l’objet reçu', () => {
+		const { logger, output } = capture();
+		const fields = {
+			at: new Date(0),
+			list: [1, true, null],
+			sub: { error: 'texte', id: '42' },
+			token: 'abc'
+		};
+
+		logger.child({ since: new Date(0) }).info(fields);
+
+		expect(JSON.parse(output())).toMatchObject({
+			since: '1970-01-01T00:00:00.000Z',
+			at: '1970-01-01T00:00:00.000Z',
+			list: [1, true, null],
+			sub: { error: 'texte', id: '42' }
+		});
+		expect(fields.token).toBe('abc');
+	});
+});
+
+describe('createLogger face aux secrets', () => {
+	it('les masque dans les champs fixes d’un enfant', () => {
+		const { logger, output } = capture();
+
+		logger.child({ token: 'secret-un', cfg: { url: 'secret-deux' } }).info('prêt');
+
+		expect(output()).toContain('[redacted]');
+		expect(output()).not.toMatch(/secret-/);
+	});
+
+	it.each(['token', 'serviceRoleKey', 'authorization', 'url'])(
+		'masque %s à toute profondeur',
+		(key) => {
+			const { logger, output } = capture();
+
+			logger.info({ a: { b: [{ [key]: 'secret-profond' }] } });
+			logger.child({ a: { b: { [key]: 'secret-enfant' } } }).info('prêt');
+
+			expect(output()).not.toMatch(/secret-/);
+		}
+	);
+});

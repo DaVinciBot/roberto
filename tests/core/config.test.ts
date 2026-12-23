@@ -93,6 +93,11 @@ describe('loadConfig', () => {
 		}
 	);
 
+	it('dit qu’une URL Supabase absente est requise, et non mal formée', () => {
+		expect(failure({ SUPABASE_URL: '' })).toContain('SUPABASE_URL : variable requise');
+		expect(failure({ SUPABASE_URL: 'x' })).toContain('SUPABASE_URL : doit être une URL http(s)');
+	});
+
 	it.each([
 		['PORT', '0'],
 		['PORT', '65536'],
@@ -117,10 +122,11 @@ describe('loadConfig', () => {
 	);
 
 	it('signale un fichier de secret absent sans afficher son contenu', () => {
-		const message = failure({ DISCORD_TOKEN_FILE: files.missing() });
+		const path = files.missing();
+		const message = failure({ DISCORD_TOKEN_FILE: path });
 
 		expect(message).toContain('DISCORD_TOKEN_FILE');
-		expect(message).not.toContain('jeton-factice');
+		expect(message).not.toContain(path);
 	});
 
 	it.each(['pas-une-url-secrete', 'ftp://secrete.example'])(
