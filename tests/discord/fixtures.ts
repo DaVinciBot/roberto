@@ -1,16 +1,17 @@
 import type { PermissionName } from '../../src/core/permissions.js';
 import type {
-	CommandDefinition,
 	ComponentDefinition,
 	JobDefinition,
-	ModuleDefinition
+	ModuleDefinition,
+	SlashCommandDefinition
 } from '../../src/discord/definitions.js';
 
 /** Définitions minimales, valides, à compléter dans chaque test. */
-export const command: CommandDefinition = {
+export const command: SlashCommandDefinition = {
 	kind: 'slash',
 	name: 'clear',
 	description: 'Supprime des messages',
+	descriptionKey: 'core:error.unavailable',
 	access: { anyOf: ['bureau'] },
 	botPermissions: {},
 	intents: {},

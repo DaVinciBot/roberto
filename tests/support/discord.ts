@@ -4,8 +4,12 @@
  */
 
 import {
+	ApplicationCommand,
+	Collection,
 	MessageFlags,
 	PermissionsBitField,
+	type ApplicationCommandDataResolvable,
+	type Client,
 	type Guild,
 	type Interaction,
 	type InteractionDeferReplyOptions,
@@ -165,4 +169,70 @@ export function fakeChannel({ allow = [], visibleTo = [] }: FakeChannelOptions =
 		}
 	};
 	return { channel: channel as unknown as TextChannel, send };
+}
+
+/**
+ * Commande telle que discord.js la construit depuis une réponse de Discord : sa
+ * comparaison est la vraie.
+ */
+function registeredCommand(data: object, index: number): ApplicationCommand {
+	const Command = ApplicationCommand as unknown as new (
+		client: Client,
+		data: object
+	) => ApplicationCommand;
+	const id = String(6000 + index);
+	return new Command(undefined as unknown as Client, {
+		id,
+		application_id: '7000',
+		version: '1',
+		...data
+	});
+}
+
+/** Serveur dont les commandes sont celles que Discord renverrait. */
+export function fakeCommandGuild(registered: readonly object[]) {
+	const commands = new Collection(
+		registered.map(registeredCommand).map((command) => [command.id, command])
+	);
+	const fetch = vi.fn((_options: { withLocalizations?: boolean }) => Promise.resolve(commands));
+	const set = vi.fn((_commands: readonly ApplicationCommandDataResolvable[]) =>
+		Promise.resolve(commands)
+	);
+	const guild = { id: GUILD_ID, commands: { fetch, set } };
+	return { guild: guild as unknown as Guild, fetch, set };
+}
+
+/** Ce que Discord garde d'un envoi : des champs par défaut en plus, `required: false` en moins. */
+export function asRegistered(sent: readonly ApplicationCommandDataResolvable[]): object[] {
+	const bodies = JSON.parse(
+		JSON.stringify(sent, (key, value: unknown) =>
+			key === 'required' && value === false ? undefined : value
+		)
+	) as object[];
+	return bodies.map((body) => ({
+		name_localizations: null,
+		description: '',
+		description_localizations: null,
+		nsfw: false,
+		...body
+	}));
+}
+
+export interface FakeStartupOptions {
+	/** Permissions du bot sur le serveur ; `null` si son membre est inconnu. */
+	readonly permissions: readonly (PermissionName | 'Administrator')[] | null;
+}
+
+/** Serveur avec le rôle bureau, et le membre du bot. */
+export function fakeStartupGuild({ permissions }: FakeStartupOptions): Guild {
+	const me =
+		permissions === null
+			? null
+			: {
+					permissions: new PermissionsBitField(
+						permissions.map((name) => PermissionsBitField.Flags[name])
+					)
+				};
+	const roles = { cache: new Map([[BUREAU_ROLE_ID, { id: BUREAU_ROLE_ID }]]) };
+	return { id: GUILD_ID, roles, members: { me } } as unknown as Guild;
 }

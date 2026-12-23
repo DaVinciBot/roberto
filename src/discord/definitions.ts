@@ -17,7 +17,7 @@ import {
 	type SlashCommandBuilder
 } from 'discord.js';
 import { ConfigError } from '../core/errors.js';
-import type { Translate } from '../core/i18n.js';
+import type { Translate, TranslationKey } from '../core/i18n.js';
 import type { Logger } from '../core/logger.js';
 import {
 	PERMISSIONS,
@@ -58,6 +58,8 @@ interface CommandBase extends Described {
 
 export interface SlashCommandDefinition extends CommandBase {
 	readonly kind: 'slash';
+	/** Description que Discord montre, tirée des locales. */
+	readonly descriptionKey: TranslationKey;
 	/** Ajoute les options de la commande. */
 	readonly build?: (builder: SlashCommandBuilder, t: Translate) => void;
 	execute(interaction: ChatInputCommandInteraction, ctx: InteractionContext): Promise<void>;
@@ -165,23 +167,41 @@ export function isPermissionName(name: string): name is PermissionName {
 	return Object.hasOwn(PERMISSIONS, name);
 }
 
+export interface Use {
+	/** `<module> / <fonction>`. */
+	readonly feature: string;
+	readonly reason: string;
+}
+
+/** Les fonctions qui donnent une raison, avec cette raison. */
+function usesOf(
+	modules: readonly ModuleDefinition[],
+	reasonOf: (declared: Declared) => string | undefined
+): Use[] {
+	return modules.flatMap(features).flatMap(({ feature, declared }) => {
+		const reason = reasonOf(declared);
+		return reason === undefined ? [] : [{ feature, reason }];
+	});
+}
+
 /**
  * Permissions que demandent les modules, dans l'ordre du catalogue, avec pour
  * chacune les fonctions qui en ont besoin et pourquoi.
  */
 export function requiredPermissions(
 	modules: readonly ModuleDefinition[]
-): Map<PermissionName, { feature: string; reason: string }[]> {
-	const all = modules.flatMap(features);
-	const required = new Map<PermissionName, { feature: string; reason: string }[]>();
+): Map<PermissionName, Use[]> {
+	const required = new Map<PermissionName, Use[]>();
 	for (const name of Object.keys(PERMISSIONS).filter(isPermissionName)) {
-		const uses = all.flatMap(({ feature, declared }) => {
-			const reason = declared.botPermissions[name];
-			return reason === undefined ? [] : [{ feature, reason }];
-		});
+		const uses = usesOf(modules, (declared) => declared.botPermissions[name]);
 		if (uses.length > 0) {
 			required.set(name, uses);
 		}
 	}
 	return required;
+}
+
+/** Fonctions qui ont besoin de cet intent, et pourquoi. */
+export function intentUses(modules: readonly ModuleDefinition[], name: IntentName): Use[] {
+	return usesOf(modules, (declared) => declared.intents[name]);
 }

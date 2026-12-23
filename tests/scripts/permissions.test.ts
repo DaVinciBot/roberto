@@ -1,0 +1,100 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { renderPermissions } from '../../src/discord/permissionsPage.js';
+import { buildModules } from '../../src/wiring.js';
+import { command, component, job, moduleOf, moduleWith } from '../discord/fixtures.js';
+
+const PAGE = new URL('../../docs/permissions.md', import.meta.url);
+const directory = mkdtempSync(join(tmpdir(), 'roberto-'));
+
+afterAll(() => {
+	rmSync(directory, { recursive: true, force: true });
+});
+
+describe('docs/permissions.md', () => {
+	it('est égal à ce que les modules déclarent (sinon : pnpm docs:permissions)', () => {
+		expect(readFileSync(PAGE, 'utf8')).toBe(renderPermissions(buildModules()));
+	});
+
+	it("n'est pas réécrit à l'import du script, qui l'écrit sur demande", async () => {
+		const before = statSync(PAGE).mtimeMs;
+		const { writePermissionsPage } = await import('../../scripts/generatePermissions.js');
+
+		expect(statSync(PAGE).mtimeMs).toBe(before);
+		const target = join(directory, 'permissions.md');
+		expect(existsSync(target)).toBe(false);
+		writePermissionsPage(target);
+		expect(readFileSync(target, 'utf8')).toBe(renderPermissions(buildModules()));
+	});
+});
+
+describe('renderPermissions', () => {
+	it("annonce d'abord que le fichier est généré, et par quelle commande", () => {
+		expect(renderPermissions([]).split('\n')[0]).toMatch(/généré.*pnpm docs:permissions/);
+	});
+
+	it("dit sans détour qu'aucune permission n'est demandée sans module", () => {
+		const page = renderPermissions([]);
+
+		expect(page).toContain("Aucune permission n'est demandée.");
+		expect(page).toContain('`permissions=0`');
+		expect(page).toContain('### Guilds');
+		expect(page).toMatch(/toujours demandé par le client/);
+	});
+
+	it("explique chaque permission puis chaque fonction, dans l'ordre du catalogue", () => {
+		const modules = [
+			moduleOf({
+				commands: [{ ...command, botPermissions: { SendMessages: 'Confirmer' } }],
+				components: [{ ...component, botPermissions: { ViewChannel: 'Lire' } }],
+				jobs: [{ ...job, botPermissions: { SendMessages: 'Relancer' } }]
+			})
+		];
+
+		const page = renderPermissions(modules);
+
+		expect(page).toContain(
+			[
+				'### ViewChannel',
+				'',
+				"Voir un salon et lire ce qui s'y passe.",
+				'',
+				'- menage / confirm : Lire',
+				'',
+				'### SendMessages',
+				'',
+				'Écrire des messages dans un salon.',
+				'',
+				'- menage / clear : Confirmer',
+				'- menage / purge : Relancer'
+			].join('\n')
+		);
+		expect(page).toContain('`permissions=3072`');
+		expect(page).not.toContain('client_id');
+	});
+
+	it('nomme les fonctions qui ont besoin de chaque intent', () => {
+		const modules = [moduleOf({ jobs: [{ ...job, intents: { Guilds: 'Lister les salons' } }] })];
+
+		expect(renderPermissions(modules)).toContain('- menage / purge : Lister les salons');
+	});
+
+	it('garde une raison sur une seule ligne', () => {
+		const module = moduleOf({
+			commands: [{ ...command, botPermissions: { ViewChannel: 'Voir\n## le salon' } }]
+		});
+
+		expect(renderPermissions([module])).toContain('- menage / clear : Voir ## le salon\n');
+	});
+
+	it('est déterministe et finit par un seul retour à la ligne, sans retour chariot', () => {
+		const modules = [moduleWith('ViewChannel', 'EmbedLinks')];
+		const page = renderPermissions(modules);
+
+		expect(renderPermissions(modules)).toBe(page);
+		expect(page).toMatch(/[^\n]\n$/);
+		expect(page).not.toContain('\r');
+	});
+});

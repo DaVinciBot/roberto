@@ -141,6 +141,15 @@ describe('requiredPermissions', () => {
 		);
 	});
 
+	it("suit l'ordre du catalogue, pas celui des déclarations", () => {
+		const module = moduleOf({
+			commands: [{ ...command, botPermissions: { SendMessages: 'Confirmer' } }],
+			components: [{ ...component, botPermissions: { ViewChannel: 'Voir le salon' } }]
+		});
+
+		expect([...requiredPermissions([module]).keys()]).toEqual(['ViewChannel', 'SendMessages']);
+	});
+
 	it('ne demande rien sans module', () => {
 		expect(requiredPermissions([]).size).toBe(0);
 	});
