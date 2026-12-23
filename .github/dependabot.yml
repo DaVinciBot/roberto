@@ -17,6 +17,11 @@ updates:
       time: '06:30'
       timezone: Europe/Paris
     open-pull-requests-limit: 5
+    ignore:
+      # Les types suivent la version de Node exécutée en production.
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
     groups:
       pnpm-minor-patch:
         patterns:

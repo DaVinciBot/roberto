@@ -73,6 +73,9 @@ export default defineConfig(
 		rules: {
 			'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],
 			'max-lines-per-function': ['error', { max: 60, skipBlankLines: true, skipComments: true }],
+			// Tout fichier de `src/` appartient à une couche, sinon il échappe aux frontières.
+			'boundaries/no-unknown-files': 'error',
+			'boundaries/no-unknown-dependencies': 'error',
 			// Un module peut s'importer lui-même : le plugin ignore par défaut les
 			// dépendances internes à un élément.
 			'boundaries/dependencies': [
@@ -96,6 +99,22 @@ export default defineConfig(
 									{ file: { categories: 'root' } }
 								]
 							}
+						}
+					]
+				}
+			]
+		}
+	},
+	{
+		files: ['src/core/**/*.ts'],
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					patterns: [
+						{
+							group: ['discord.js', 'discord.js/*', '@discordjs/*', 'discord-api-types/*'],
+							message: '`core/` ne dépend pas de Discord.'
 						}
 					]
 				}
