@@ -32,16 +32,16 @@ function localizations(key: TranslationKey, i18n: I18n): Partial<Record<Locale, 
 }
 
 function slashBuilder(command: SlashCommandDefinition, i18n: I18n): SlashCommandBuilder {
-	const builder = new SlashCommandBuilder()
+	// Explicite : sans valeur envoyée, retirer la restriction d'âge passerait inaperçu.
+	const builder = new SlashCommandBuilder().setNSFW(false);
+	command.build?.(builder, i18n.public);
+	// Après `build`, qui ne doit rien changer à ce qui suit.
+	const translated = localizations(command.descriptionKey, i18n);
+	return builder
 		.setName(command.name)
 		.setDescription(i18n.public(command.descriptionKey))
+		.setDescriptionLocalizations(Object.keys(translated).length > 0 ? translated : null)
 		.setDefaultMemberPermissions(NOBODY);
-	const translated = localizations(command.descriptionKey, i18n);
-	if (Object.keys(translated).length > 0) {
-		builder.setDescriptionLocalizations(translated);
-	}
-	command.build?.(builder, i18n.public);
-	return builder;
 }
 
 function commandData(
@@ -61,9 +61,41 @@ function commandData(
 	return JSON.parse(JSON.stringify(data)) as typeof data;
 }
 
+/** Ce que `ApplicationCommand.equals` distingue à tort quand l'un est absent et l'autre vide. */
+interface Option {
+	autocomplete?: boolean | undefined;
+	options?: readonly Option[] | undefined;
+}
+
+/**
+ * Nous ne savons pas si Discord omet ou renvoie `autocomplete: false` et
+ * `options: []`. Quand les deux côtés ne disent rien, les options voulues
+ * reprennent la forme de celles de Discord, à toute profondeur.
+ */
+function alignOptions(wanted: readonly Option[], existing: readonly Option[]): Option[] {
+	return wanted.map((option, index) => {
+		const other = existing[index];
+		if (other === undefined) {
+			return option;
+		}
+		const aligned = { ...option };
+		if (!option.autocomplete && !other.autocomplete) {
+			aligned.autocomplete = other.autocomplete;
+		}
+		if (option.options?.length || other.options?.length) {
+			aligned.options = alignOptions(option.options ?? [], other.options ?? []);
+		} else {
+			aligned.options = other.options;
+		}
+		return aligned;
+	});
+}
+
 function isSame(existing: ApplicationCommand, wanted: RESTPostAPIApplicationCommandsJSONBody) {
+	const options = 'options' in wanted ? (wanted.options ?? []) : [];
 	const data = {
 		...wanted,
+		options: alignOptions(options as readonly Option[], existing.options),
 		// Ne concernent que les commandes globales : ce que Discord en dit ici ne compte pas.
 		integration_types: existing.integrationTypes ?? [],
 		contexts: existing.contexts ?? []

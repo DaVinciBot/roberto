@@ -10,9 +10,19 @@ import { permissionBits } from './invite.js';
 /** Intents que le client demande, qu'une fonction les déclare ou non. */
 const ALWAYS_REQUESTED: readonly IntentName[] = ['Guilds'];
 
+/**
+ * Rend un texte tel quel : ni Markdown ni HTML. Un retour à la ligne sortirait de
+ * la liste.
+ */
+function literal(text: string): string {
+	return text
+		.replace(/\s+/g, ' ')
+		.trim()
+		.replace(/[\\`*_[\]<>&~]/g, '\\$&');
+}
+
 function useLines(uses: readonly Use[]): string[] {
-	// Un retour à la ligne dans une raison sortirait de la liste.
-	return uses.map(({ feature, reason }) => `- ${feature} : ${reason.replace(/\s+/g, ' ').trim()}`);
+	return uses.map(({ feature, reason }) => `- ${literal(feature)} : ${literal(reason)}`);
 }
 
 function intentSection(modules: readonly ModuleDefinition[], name: IntentName): string[] {

@@ -89,6 +89,22 @@ describe('renderPermissions', () => {
 		expect(renderPermissions([module])).toContain('- menage / clear : Voir ## le salon\n');
 	});
 
+	it('rend tels quels le Markdown et le HTML des noms et des raisons', () => {
+		const module = moduleOf({
+			name: 'a_*b*',
+			commands: [
+				{
+					...command,
+					botPermissions: { ViewChannel: 'Voir <salon> <!-- [ici](x) `là` &amp; \\ ~~non~~' }
+				}
+			]
+		});
+
+		expect(renderPermissions([module])).toContain(
+			String.raw`- a\_\*b\* / clear : Voir \<salon\> \<!-- \[ici\](x) \`là\` \&amp; \\ \~\~non\~\~`
+		);
+	});
+
 	it('est déterministe et finit par un seul retour à la ligne, sans retour chariot', () => {
 		const modules = [moduleWith('ViewChannel', 'EmbedLinks')];
 		const page = renderPermissions(modules);
