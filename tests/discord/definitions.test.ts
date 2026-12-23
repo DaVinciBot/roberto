@@ -62,7 +62,7 @@ describe('defineCommand, defineComponent, defineJob', () => {
 			...command,
 			kind: 'slash',
 			build: (builder, t) => {
-				builder.setDescription(t('clear.description'));
+				builder.setDescription(t('core:error.unavailable'));
 			},
 			execute(interaction) {
 				expectTypeOf(interaction).toEqualTypeOf<ChatInputCommandInteraction>();

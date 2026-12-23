@@ -1,0 +1,14 @@
+{
+	"error": {
+		"unexpected": "Une erreur est survenue. Réessaie, et si ça recommence, signale-la avec la référence {{reference}}.",
+		"notAllowed": "Tu n’as pas le droit de faire ça. Si tu en as besoin, demande au Bureau.",
+		"expiredComponent": "Ce bouton n’est plus valable. Relance la commande.",
+		"missingPermission": "Il me manque la permission « {{permission}} ». Demande au Bureau de me la donner, puis réessaie.",
+		"unavailable": "Un service ne répond pas. Réessaie plus tard."
+	},
+	"permission": {
+		"ViewChannel": "Voir les salons",
+		"SendMessages": "Envoyer des messages",
+		"EmbedLinks": "Intégrer des liens"
+	}
+}
