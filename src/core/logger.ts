@@ -11,7 +11,7 @@ const TRUNCATED = '[tronqué]';
 
 /** Vrai pour le résultat de `describeError` : `{ name, code? }` et rien d'autre. */
 function isDescribed(value: unknown): boolean {
-	if (typeof value !== 'object' || value === null || value instanceof Error) {
+	if (typeof value !== 'object' || value === null) {
 		return false;
 	}
 	return (
@@ -24,18 +24,25 @@ function isDescribed(value: unknown): boolean {
 	);
 }
 
-/** Ce qui peut être écrit sous `err` ou `error` au premier niveau. */
-function safeError(value: unknown): unknown {
-	return value === undefined || isDescribed(value) ? value : describeError(value);
+/**
+ * Copie une valeur en données neuves, erreurs décrites et secrets masqués : pino
+ * ne reçoit jamais un objet de l'appelant. La lecture est différée pour qu'un
+ * accesseur qui lève ne coûte que sa clé et n'atteigne pas l'appelant.
+ */
+function clean(read: () => unknown, ancestors: readonly object[] = []): unknown {
+	try {
+		return copy(read(), ancestors);
+	} catch {
+		return TRUNCATED;
+	}
 }
 
-/**
- * Décrit les erreurs et masque les secrets, à toute profondeur. L'objet reçu
- * n'est pas modifié, et il est rendu tel quel s'il n'y avait rien à retirer.
- */
-function clean(value: unknown, ancestors: readonly object[] = []): unknown {
-	if (value instanceof Error) {
-		return describeError(value);
+function copy(value: unknown, ancestors: readonly object[]): unknown {
+	if (typeof value === 'bigint') {
+		return String(value);
+	}
+	if (typeof value === 'function' || typeof value === 'symbol') {
+		return undefined;
 	}
 	if (typeof value !== 'object' || value === null) {
 		return value;
@@ -44,45 +51,44 @@ function clean(value: unknown, ancestors: readonly object[] = []): unknown {
 		return TRUNCATED;
 	}
 	const path = [...ancestors, value];
-	try {
-		// `JSON.stringify` écrirait le résultat de `toJSON` : c'est lui qu'on inspecte.
-		if ('toJSON' in value && typeof value.toJSON === 'function') {
-			const json: unknown = Reflect.apply(value.toJSON, value, []);
-			const cleaned = clean(json, path);
-			return cleaned === json ? value : cleaned;
-		}
-		if (Array.isArray(value)) {
-			const items = value.map((item) => clean(item, path));
-			return items.some((item, index) => item !== value[index]) ? items : value;
-		}
-		const entries = Object.entries(value).map(([key, field]: [string, unknown]) => {
-			const secret = SECRET_KEYS.has(key) && field !== undefined;
-			return { key, field, cleaned: secret ? '[redacted]' : clean(field, path) };
-		});
-		if (entries.every(({ field, cleaned }) => cleaned === field)) {
-			return value;
-		}
-		return Object.fromEntries(entries.map(({ key, cleaned }) => [key, cleaned]));
-	} catch {
-		// Un accesseur ou un `toJSON` qui lève ne doit pas faire échouer l'appelant.
-		return TRUNCATED;
+	if (value instanceof Error) {
+		return clean(() => describeError(value), path);
 	}
-}
-
-/** Nettoie l'objet d'une ligne de journal ou les champs fixes d'un enfant. */
-function cleanFields(fields: unknown): unknown {
-	if (fields instanceof Error) {
-		return { err: describeError(fields) };
+	// `toJSON` (dates comprises) dit ce qui s'écrit, sauf s'il renvoie l'objet lui-même.
+	if ('toJSON' in value && typeof value.toJSON === 'function') {
+		const json: unknown = Reflect.apply(value.toJSON, value, []);
+		if (json !== value) {
+			return clean(() => json, path);
+		}
 	}
-	const cleaned = clean(fields);
-	if (typeof cleaned !== 'object' || cleaned === null || Array.isArray(cleaned)) {
-		return cleaned;
+	if (Array.isArray(value)) {
+		return Array.from({ length: value.length }, (_, index) => clean(() => value[index], path));
 	}
 	return Object.fromEntries(
-		Object.entries(cleaned).map(([key, value]: [string, unknown]) => [
-			key,
-			ERROR_KEYS.has(key) ? safeError(value) : value
-		])
+		Object.keys(value).map((key) => {
+			const field = clean(() => Reflect.get(value, key), path);
+			return [key, SECRET_KEYS.has(key) && field !== undefined ? '[redacted]' : field];
+		})
+	);
+}
+
+/**
+ * Nettoie l'objet d'une ligne de journal ou les champs fixes d'un enfant. Sous
+ * `err` et `error` au premier niveau, seule une erreur décrite s'écrit.
+ */
+function cleanFields(fields: unknown): object {
+	const cleaned = clean(() => (fields instanceof Error ? { err: fields } : fields));
+	if (typeof cleaned !== 'object' || cleaned === null) {
+		return {};
+	}
+	if (Array.isArray(cleaned)) {
+		return cleaned as unknown[];
+	}
+	return Object.fromEntries(
+		Object.entries(cleaned).map(([key, value]: [string, unknown]) => {
+			const raw = ERROR_KEYS.has(key) && value !== undefined && !isDescribed(value);
+			return [key, raw ? describeError(value) : value];
+		})
 	);
 }
 
@@ -118,7 +124,11 @@ export function createLogger(level: Config['logLevel'], destination?: Destinatio
 			// message de l'erreur dans `msg`.
 			logMethod(args, method) {
 				const [first, ...rest] = args as unknown[];
-				const safe = [cleanFields(first), ...rest.map((argument) => clean(argument))];
+				const isObject = typeof first === 'object' && first !== null;
+				const safe = [
+					isObject ? cleanFields(first) : clean(() => first),
+					...rest.map((argument) => clean(() => argument))
+				];
 				method.apply(this, safe as Parameters<typeof method>);
 			}
 		}

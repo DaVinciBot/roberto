@@ -352,3 +352,182 @@ describe('createLogger face aux secrets', () => {
 		}
 	);
 });
+
+/** Instance dont `toJSON` cache des champs que pino lirait sur l'objet lui-même. */
+class Masked {
+	readonly token = 'secret-instance';
+	readonly reason = apiError();
+	toJSON(): unknown {
+		return { id: 1 };
+	}
+}
+
+const trap = (): Record<string, unknown> => ({
+	id: 'gardé',
+	get bad(): string {
+		throw new Error('Alice');
+	}
+});
+
+const boom = (): never => {
+	throw new Error('Alice');
+};
+
+function withToJson(): object {
+	return Object.defineProperty(trap(), 'toJSON', { value: () => ({}) });
+}
+
+describe.each([
+	['racine', (logger: Log): Log => logger],
+	['enfant', (logger: Log): Log => logger.child({ module: 'test' })]
+])('createLogger ne transmet à pino que ses propres données, journal %s', (_, derive) => {
+	function run(write: (logger: Log) => void): string {
+		const { logger, output } = capture();
+		write(derive(logger));
+		return output();
+	}
+
+	it.each<[string, (logger: Log) => void]>([
+		[
+			'premier argument',
+			(logger) => {
+				logger.info(new Masked(), 'm');
+			}
+		],
+		[
+			'imbriqué',
+			(logger) => {
+				logger.info({ s: new Masked() }, 'm');
+			}
+		],
+		[
+			'champs fixes',
+			(logger) => {
+				logger.child(new Masked()).info('m');
+			}
+		],
+		[
+			'littéral',
+			(logger) => {
+				logger.info({ token: 'secret', reason: apiError(), toJSON: () => ({ id: 1 }) });
+			}
+		]
+	])('n’écrit que le résultat de toJSON : %s', (_case, write) => {
+		const written = run(write);
+
+		expect(written).toContain('"id":1');
+		expect(written).not.toMatch(/secret|Alice|requestBody/);
+	});
+
+	it.each<[string, (logger: Log) => void]>([
+		[
+			'premier argument',
+			(logger) => {
+				logger.info(
+					{
+						get a(): string {
+							return boom();
+						},
+						toJSON: () => ({})
+					},
+					'm'
+				);
+			}
+		],
+		[
+			'accesseur sous toJSON',
+			(logger) => {
+				logger.info(withToJson(), 'm');
+			}
+		],
+		[
+			'toJSON qui lève',
+			(logger) => {
+				logger.info({ toJSON: boom }, 'm');
+			}
+		],
+		[
+			'champs fixes',
+			(logger) => {
+				logger.child({ toJSON: boom }).info('m');
+			}
+		],
+		[
+			'proxy',
+			(logger) => {
+				logger.info(new Proxy({}, { ownKeys: boom, get: boom }), 'm');
+			}
+		]
+	])('ne lève jamais : %s', (_case, write) => {
+		const written = run(write);
+
+		expect(written).toContain('"msg":"m"');
+		expect(written).not.toContain('Alice');
+	});
+
+	it.each<[string, (logger: Log) => void]>([
+		[
+			'objet journalisé',
+			(logger) => {
+				logger.info(trap(), 'm');
+			}
+		],
+		[
+			'champs fixes',
+			(logger) => {
+				logger.child(trap()).info('m');
+			}
+		]
+	])('ne remplace que la clé dont l’accesseur lève : %s', (_case, write) => {
+		expect(JSON.parse(run(write))).toMatchObject({ id: 'gardé', bad: '[tronqué]' });
+	});
+
+	it('lit les champs d’un objet dont toJSON renvoie this', () => {
+		const self = {
+			a: 1,
+			token: 'secret',
+			toJSON(): unknown {
+				return this;
+			}
+		};
+
+		const written = run((logger) => {
+			logger.info({ s: self }, 'm');
+		});
+
+		expect(JSON.parse(written)).toMatchObject({ s: { a: 1, token: '[redacted]' } });
+	});
+
+	it('accepte les valeurs sans équivalent JSON', () => {
+		const written = run((logger) => {
+			logger.info({
+				map: new Map([['token', 'secret']]),
+				set: new Set(['secret']),
+				big: 10n,
+				date: new Date(Number.NaN),
+				call: () => 'secret',
+				symbol: Symbol('secret'),
+				none: undefined
+			});
+			logger.child({ big: 10n, none: undefined }).info('m');
+		});
+
+		expect(written).toContain('"big":"10"');
+		expect(written).toContain('"date":null');
+		expect(written).not.toContain('secret');
+	});
+
+	it('ne modifie pas l’objet de l’appelant', () => {
+		const reason = apiError();
+		const fields = { token: 'abc', err: reason, list: [{ url: 'u' }] };
+
+		run((logger) => {
+			logger.info(fields);
+			logger.child(fields).info('m');
+		});
+
+		expect(fields).toEqual({ token: 'abc', err: reason, list: [{ url: 'u' }] });
+		expect(fields.err).toBe(reason);
+		expect(reason.message).toBe('Relancer Alice');
+	});
+});
