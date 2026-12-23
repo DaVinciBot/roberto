@@ -8,6 +8,7 @@ import {
 	Collection,
 	MessageFlags,
 	PermissionsBitField,
+	Status,
 	type ApplicationCommandDataResolvable,
 	type Client,
 	type Guild,
@@ -16,6 +17,7 @@ import {
 	type InteractionReplyOptions,
 	type TextChannel
 } from 'discord.js';
+import { EventEmitter } from 'node:events';
 import { vi } from 'vitest';
 import type { PermissionName } from '../../src/core/permissions.js';
 
@@ -235,4 +237,48 @@ export function fakeStartupGuild({ permissions }: FakeStartupOptions): Guild {
 				};
 	const roles = { cache: new Map([[BUREAU_ROLE_ID, { id: BUREAU_ROLE_ID }]]) };
 	return { id: GUILD_ID, roles, members: { me } } as unknown as Guild;
+}
+
+/** Serveur complet pour le démarrage : rôle, membre du bot et commandes. */
+export function fakeAppGuild({ permissions }: FakeStartupOptions = { permissions: [] }) {
+	const { guild: commands, fetch, set } = fakeCommandGuild([]);
+	const guild = Object.assign(fakeStartupGuild({ permissions }), { commands: commands.commands });
+	return { guild, fetch, set };
+}
+
+/** Client dont la connexion réussit aussitôt, sauf si un test remplace `login`. */
+export function fakeClient(guild: Guild) {
+	const events = new EventEmitter();
+	const shard = { status: Status.Connecting };
+	const state = { ready: false };
+	const becomeReady = () => {
+		state.ready = true;
+		shard.status = Status.Ready;
+		events.emit('clientReady');
+	};
+	const login = vi.fn((token: string) => {
+		becomeReady();
+		return Promise.resolve(token);
+	});
+	const destroy = vi.fn(() => {
+		state.ready = false;
+		return Promise.resolve();
+	});
+	const fetch = vi.fn((_guildId: string) => Promise.resolve(guild));
+	const client = Object.assign(events, {
+		login,
+		destroy,
+		guilds: { fetch },
+		ws: { shards: new Collection([[0, shard]]) },
+		isReady: () => state.ready
+	});
+	return {
+		client: client as unknown as Client,
+		events,
+		shard,
+		login,
+		destroy,
+		fetch,
+		becomeReady
+	};
 }
