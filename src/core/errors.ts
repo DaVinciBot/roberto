@@ -1,10 +1,22 @@
+/** Erreur qui peut garder le code de sa source, seule part journalisable avec son nom. */
+class CodedError extends Error {
+	declare readonly code?: string;
+
+	constructor(message: string, code?: string) {
+		super(message);
+		if (code !== undefined) {
+			this.code = code;
+		}
+	}
+}
+
 /** Panne passagère (réseau, délai, quota) : réessayer a du sens. */
-export class TransientError extends Error {
+export class TransientError extends CodedError {
 	override readonly name = 'TransientError';
 }
 
 /** Donnée incohérente : réessayer ne changera rien, il faut une action humaine. */
-export class DataError extends Error {
+export class DataError extends CodedError {
 	override readonly name = 'DataError';
 }
 
