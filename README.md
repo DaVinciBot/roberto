@@ -28,7 +28,7 @@ Un problème de sécurité ne se signale pas dans une issue publique : contactez
 
 ## Technique
 
-TypeScript, Node.js 24, discord.js, Supabase et l'API Notion, dans une image Docker.
+TypeScript, Node.js 26, discord.js, Supabase et l'API Notion, dans une image Docker.
 
 Chaque fonctionnalité est un module indépendant, avec ses commandes, ses permissions et ses textes. Voir
 l'[ADR 0003](docs/adr/0003-modules.md).

@@ -25,7 +25,7 @@ DaVinciBot, il est nommé entre parenthèses.
 
 - pnpm épinglé par `packageManager`, lockfile gelé (`helloasso-webhooks`).
 - Scripts `check`, `lint`, `test:unit` et `build` : ce sont les noms que lance la CI partagée (`shared-workflows`).
-- Une seule version de Node 24, identique dans `.nvmrc` et le Dockerfile, vérifiée par un test.
+- Une seule version de Node 26, identique dans `.nvmrc` et le Dockerfile, vérifiée par un test.
 - Aucune licence : `"license": "UNLICENSED"` et `"private": true` (`helloasso-webhooks`).
 
 ## 2. Architecture

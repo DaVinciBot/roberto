@@ -7,4 +7,4 @@ engineStrict: true
 # Une seule version des types de Node, y compris pour les dépendances transitives :
 # celle de la version exécutée en production.
 overrides:
-  '@types/node': ^24.19.5
+  '@types/node': $@types/node
