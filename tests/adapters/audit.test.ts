@@ -96,6 +96,17 @@ describe('createAuditLog', () => {
 		expect(output()).not.toMatch(/Alice|echeance|111111111111111111/);
 	});
 
+	it("alerte si un 404 à corps vide ne confirme pas l'écriture", async () => {
+		const { audit, alert } = setup(answering(404));
+
+		await audit.record(entry);
+
+		expect(describeError(alert.mock.calls[0]?.[0].error)).toEqual({
+			name: 'DataError',
+			code: '204'
+		});
+	});
+
 	it('alerte aussi quand le réseau est coupé', async () => {
 		const { audit, alert } = setup(() => Promise.reject(new TypeError('fetch failed')));
 

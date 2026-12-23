@@ -3,7 +3,7 @@ import type { Alerter } from '../../core/alerter.js';
 import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
 import type { RobertoClient } from './client.js';
-import { toCoreError } from './errors.js';
+import { assertInserted } from './errors.js';
 
 export interface AuditEntry {
 	actorId: string;
@@ -15,7 +15,11 @@ export interface AuditEntry {
 }
 
 export interface AuditLog {
-	/** Ne rejette jamais : un échec d'écriture alerte mais ne bloque pas l'action. */
+	/**
+	 * Ne rejette jamais : un échec d'écriture alerte mais ne bloque pas l'action.
+	 * Peut prendre environ 10 s en panne totale : l'appelant doit avoir répondu à
+	 * l'interaction, ou l'avoir différée, avant.
+	 */
 	record(entry: AuditEntry): Promise<void>;
 }
 
@@ -24,16 +28,14 @@ export function createAuditLog(
 	{ alerter, logger }: { alerter: Alerter; logger: Logger }
 ): AuditLog {
 	async function insert({ actorId, action, target, result, details }: AuditEntry): Promise<void> {
-		const { error, status } = await client.from('audit_log').insert({
+		const response = await client.from('audit_log').insert({
 			actor_id: actorId,
 			action,
 			target: target ?? null,
 			result,
 			details: details ?? null
 		});
-		if (error) {
-			throw toCoreError(error, status);
-		}
+		assertInserted(response);
 	}
 
 	async function report(action: string, error: unknown): Promise<void> {

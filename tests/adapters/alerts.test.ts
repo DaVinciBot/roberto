@@ -257,25 +257,51 @@ describe("createAlerter : une alerte par quart d'heure", () => {
 		expect(saved).toHaveBeenCalledOnce();
 	});
 
-	it("réessaie à l'erreur suivante si Discord n'a rien reçu", async () => {
+	it("Discord en panne : une ligne par quart d'heure, et Discord réessayé", async () => {
 		let status = 500;
-		const { alerter, fetch } = setup(() => new Response(null, { status }));
+		const { alerter, fetch, saved, entries, clock } = setup(() => new Response(null, { status }));
 
 		await alerter.alert(input());
+		await alerter.alert(input({ reference: 'ffff0000' }));
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(saved).toHaveBeenCalledOnce();
+		expect(entries()).toContainEqual(
+			expect.objectContaining({ level: 'info', destination: 'supabase', reference: 'ffff0000' })
+		);
+
 		status = 204;
 		await alerter.alert(input());
 		await alerter.alert(input());
+		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(saved).toHaveBeenCalledOnce();
 
-		expect(fetch).toHaveBeenCalledTimes(2);
+		clock.time += 15 * MINUTE;
+		await alerter.alert(input());
+		expect(saved).toHaveBeenCalledTimes(2);
 	});
 
-	it('garde la fenêtre si seul Supabase échoue', async () => {
-		const { alerter, fetch } = setup(answering(204), failing);
+	it("Supabase en panne : un message par quart d'heure, et la table réessayée", async () => {
+		let down = true;
+		const save = () => (down ? failing() : Promise.resolve());
+		const { alerter, fetch, saved, entries, clock } = setup(answering(204), save);
 
 		await alerter.alert(input());
-		await alerter.alert(input());
-
+		await alerter.alert(input({ reference: 'ffff0000' }));
+		expect(saved).toHaveBeenCalledTimes(2);
 		expect(fetch).toHaveBeenCalledOnce();
+		expect(entries()).toContainEqual(
+			expect.objectContaining({ level: 'info', destination: 'discord', reference: 'ffff0000' })
+		);
+
+		down = false;
+		await alerter.alert(input());
+		await alerter.alert(input());
+		expect(saved).toHaveBeenCalledTimes(3);
+		expect(fetch).toHaveBeenCalledOnce();
+
+		clock.time += 15 * MINUTE;
+		await alerter.alert(input());
+		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 
 	it('oublie les fenêtres expirées', async () => {

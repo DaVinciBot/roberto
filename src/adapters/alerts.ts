@@ -8,7 +8,7 @@ export interface AlertStore {
 	save(alert: { source: string; errorName: string; reference: string }): Promise<void>;
 }
 
-/** Une alerte par source et par erreur sur cette durée. */
+/** Une alerte par destination, source et erreur sur cette durée. */
 const WINDOW_MS = 15 * 60_000;
 const TIMEOUT_MS = 5_000;
 /** Par valeur : le message entier reste loin des 2000 caractères de Discord. */
@@ -98,42 +98,36 @@ export function createAlerter(
 	const { store, logger } = deps;
 	const reserve = createWindows(deps.now);
 
-	/** Un échec est journalisé, jamais alerté : ce serait une boucle. */
-	async function attempt(
-		context: { destination: 'discord' | 'supabase'; source: string; reference: string },
-		send: () => Promise<void>
-	): Promise<boolean> {
-		try {
-			await withLimit(send());
-			return true;
-		} catch (error) {
-			logger.warn({ ...context, error: describeError(error) }, 'alerte non transmise');
-			return false;
-		}
-	}
-
 	return {
 		async alert({ source, error, reference }) {
 			const described = describeError(error);
-			const release = reserve(JSON.stringify([source, described.name, described.code]));
-			if (!release) {
-				logger.info({ source, reference, error: described }, 'alerte déjà envoyée');
-				return;
-			}
-			const sendToDiscord = async (): Promise<void> => {
-				const content = alertText(source, described, reference);
-				const delivered = await attempt({ destination: 'discord', source, reference }, () =>
-					postWebhook(deps.fetch, webhookUrl, content)
-				);
-				if (!delivered) {
-					release();
+
+			/** Chaque destination a sa fenêtre, que seul son propre échec libère. */
+			async function deliver(
+				destination: 'discord' | 'supabase',
+				send: () => Promise<void>
+			): Promise<void> {
+				const context = { destination, source, reference };
+				const key = JSON.stringify([destination, source, described.name, described.code]);
+				const release = reserve(key);
+				if (!release) {
+					logger.info({ ...context, error: described }, 'alerte déjà envoyée');
+					return;
 				}
-			};
+				try {
+					await withLimit(send());
+				} catch (failure) {
+					// Journalisé, jamais alerté : ce serait une boucle.
+					release();
+					logger.warn({ ...context, error: describeError(failure) }, 'alerte non transmise');
+				}
+			}
+
 			await Promise.all([
-				sendToDiscord(),
-				attempt({ destination: 'supabase', source, reference }, () =>
-					store.save({ source, errorName: described.name, reference })
-				)
+				deliver('discord', () =>
+					postWebhook(deps.fetch, webhookUrl, alertText(source, described, reference))
+				),
+				deliver('supabase', () => store.save({ source, errorName: described.name, reference }))
 			]);
 		}
 	};
