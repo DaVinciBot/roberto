@@ -159,6 +159,21 @@ describe('createAlerter : pannes', () => {
 		expect(save).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		['réussie', 204, () => Promise.resolve()],
+		['refusée, même si la libération échoue', 500, () => Promise.reject(new Error('Alice'))]
+	])('abandonne le corps non lu de la réponse %s', async (_, status, release) => {
+		const cancel = vi.fn(release);
+		const response = { ok: status < 300, status, body: { cancel } } as unknown as Response;
+		const { alerter, entries, output } = setup(() => response);
+
+		await alerter.alert(input());
+
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(entries().filter((entry) => entry.level === 'warn')).toHaveLength(status < 300 ? 0 : 1);
+		expect(output()).not.toContain('Alice');
+	});
+
 	it("n'attend pas Discord pour écrire dans Supabase, ni l'inverse", () => {
 		const never = () => new Promise<never>(() => undefined);
 		const { alerter, fetch, saved } = setup(never, never);
@@ -278,6 +293,22 @@ describe("createAlerter : une alerte par quart d'heure", () => {
 		clock.time += 15 * MINUTE;
 		await alerter.alert(input());
 		expect(saved).toHaveBeenCalledTimes(2);
+	});
+
+	it('garde la fenêtre quand Discord limite le débit', async () => {
+		const { alerter, fetch, entries, clock } = setup(answering(429));
+
+		await alerter.alert(input());
+		clock.time += 15 * MINUTE - 1;
+		await alerter.alert(input());
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(entries()).toContainEqual(
+			expect.objectContaining({ level: 'warn', destination: 'discord' })
+		);
+
+		clock.time += 1;
+		await alerter.alert(input());
+		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 
 	it("Supabase en panne : un message par quart d'heure, et la table réessayée", async () => {

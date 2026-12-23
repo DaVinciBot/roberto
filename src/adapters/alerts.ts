@@ -59,6 +59,8 @@ async function postWebhook(send: typeof fetch, url: string, content: string): Pr
 		redirect: 'error',
 		signal: AbortSignal.timeout(TIMEOUT_MS)
 	});
+	// Jamais lu : l'abandonner libère la connexion.
+	await response.body?.cancel().catch(() => undefined);
 	if (!response.ok) {
 		const status = String(response.status);
 		throw response.status === 429 || response.status >= 500
@@ -118,8 +120,12 @@ export function createAlerter(
 					await withLimit(send());
 				} catch (failure) {
 					// Journalisé, jamais alerté : ce serait une boucle.
-					release();
-					logger.warn({ ...context, error: describeError(failure) }, 'alerte non transmise');
+					const reason = describeError(failure);
+					// Insister sur un webhook qui limite le débit prolonge la limite.
+					if (destination !== 'discord' || reason.code !== '429') {
+						release();
+					}
+					logger.warn({ ...context, error: reason }, 'alerte non transmise');
 				}
 			}
 
