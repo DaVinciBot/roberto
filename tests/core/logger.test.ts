@@ -68,3 +68,129 @@ describe('describeError', () => {
 		}
 	);
 });
+
+/** Comme une erreur d'API : cause, et propriétés énumérables qui citent du contenu. */
+function apiError(): Error {
+	return Object.assign(new Error('Relancer Alice', { cause: new Error('cause Alice') }), {
+		code: 50013,
+		requestBody: { content: 'corps Alice' },
+		url: 'https://api.example/Alice'
+	});
+}
+
+type Log = ReturnType<typeof createLogger>;
+
+const leaks: [string, (logger: Log) => void][] = [
+	[
+		'{ err }',
+		(logger) => {
+			logger.error({ err: apiError() }, 'échec');
+		}
+	],
+	[
+		'{ error }',
+		(logger) => {
+			logger.error({ error: apiError() }, 'échec');
+		}
+	],
+	[
+		'{ err } sans texte',
+		(logger) => {
+			logger.error({ err: apiError() });
+		}
+	],
+	[
+		'{ error } sans texte',
+		(logger) => {
+			logger.error({ error: apiError() });
+		}
+	],
+	[
+		'erreur seule',
+		(logger) => {
+			logger.error(apiError());
+		}
+	],
+	[
+		'erreur puis texte',
+		(logger) => {
+			logger.error(apiError(), 'échec');
+		}
+	],
+	[
+		'erreur sous une autre clé',
+		(logger) => {
+			logger.error({ reason: apiError() }, 'échec');
+		}
+	],
+	[
+		'erreur interpolée',
+		(logger) => {
+			logger.error({}, 'échec %o', apiError());
+		}
+	],
+	[
+		'erreur à la place du texte',
+		(logger) => {
+			logger.error({}, apiError() as unknown as string);
+		}
+	],
+	[
+		'objet brut sans texte',
+		(logger) => {
+			logger.error({ err: { message: 'Relancer Alice' } });
+		}
+	]
+];
+
+describe('createLogger face à une erreur brute', () => {
+	describe.each([
+		['racine', (logger: Log): Log => logger],
+		['enfant', (logger: Log): Log => logger.child({ module: 'test' })]
+	])('journal %s', (_, derive) => {
+		it.each(leaks)('n’écrit que le nom et le code : %s', (_case, write) => {
+			const { logger, output } = capture();
+
+			write(derive(logger));
+
+			expect(output()).toMatch(/"level":"error"/);
+			expect(output()).not.toMatch(/Alice|stack|cause|requestBody/);
+		});
+	});
+
+	it.each(['err', 'error'])('garde le nom et le code sous la clé %s', (key) => {
+		const { logger, output } = capture();
+
+		logger.error({ [key]: apiError() }, 'échec');
+
+		expect(JSON.parse(output())).toMatchObject({ [key]: { name: 'Error', code: 50013 } });
+	});
+
+	it('range une erreur seule sous err', () => {
+		const { logger, output } = capture();
+
+		logger.error(apiError());
+
+		expect(JSON.parse(output())).toMatchObject({ err: { name: 'Error', code: 50013 } });
+	});
+
+	it.each(['err', 'error'])('laisse passer une erreur déjà décrite sous %s', (key) => {
+		const { logger, output } = capture();
+
+		logger.error({ [key]: { name: 'DataError', code: 'x' } }, 'échec');
+		logger.child({ [key]: describeError(new DataError('Alice')) }).error('échec');
+
+		expect(output()).toContain(`"${key}":{"name":"DataError","code":"x"}`);
+		expect(output()).toContain(`"${key}":{"name":"DataError"}`);
+		expect(output()).not.toContain('Alice');
+	});
+
+	it.each(['err', 'error'])('protège aussi les champs fixes d’un enfant : %s', (key) => {
+		const { logger, output } = capture();
+
+		logger.child({ [key]: apiError() }).error('échec');
+
+		expect(output()).toContain('50013');
+		expect(output()).not.toMatch(/Alice|stack|cause|requestBody/);
+	});
+});
