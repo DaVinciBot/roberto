@@ -68,7 +68,9 @@ export default defineConfig(
 				{ type: 'adapters', pattern: 'src/adapters' },
 				{ type: 'modules', pattern: 'src/modules/*', capture: ['module'] }
 			],
-			'boundaries/files': [{ category: 'root', pattern: 'src/{app,main,wiring}.ts' }]
+			'boundaries/files': [
+				{ category: 'root', pattern: 'src/{app,environment,main,reporting,wiring}.ts' }
+			]
 		},
 		rules: {
 			'max-lines': ['error', { max: 300, skipBlankLines: true, skipComments: true }],

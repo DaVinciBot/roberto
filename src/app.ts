@@ -4,12 +4,10 @@
  */
 
 import { Events, Status, type Client, type Guild } from 'discord.js';
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import type { HealthServer } from './adapters/health.js';
 import type { Alerter } from './core/alerter.js';
 import type { Config } from './core/config.js';
-import { ConfigError, DataError, describeError, TransientError } from './core/errors.js';
+import { DataError, describeError, TransientError } from './core/errors.js';
 import type { I18n } from './core/i18n.js';
 import type { Logger } from './core/logger.js';
 import { createScheduler, type Scheduler } from './core/scheduler.js';
@@ -17,6 +15,13 @@ import type { ModuleDefinition } from './discord/definitions.js';
 import { createRouter } from './discord/router.js';
 import { checkStartup } from './discord/startupCheck.js';
 import { syncCommands } from './discord/sync.js';
+import {
+	createPending,
+	createReporter,
+	newReference,
+	type Pending,
+	type Reporter
+} from './reporting.js';
 
 const READY_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -37,8 +42,10 @@ interface State extends AppDeps {
 	scheduler: Scheduler;
 	/** Étape du démarrage, pour situer son échec. */
 	step: 'health' | 'discord' | 'guild';
-	/** Alertes parties, attendues avant de sortir. */
-	alerts: Set<Promise<void>>;
+	/** Suit les alertes, attendues avant de sortir. */
+	reporter: Reporter;
+	/** Interactions en cours : elles répondent avant la fermeture du client. */
+	interactions: Pending;
 	listening?: Promise<void>;
 	stopping?: Promise<void>;
 	stopRequested: Promise<void>;
@@ -60,20 +67,6 @@ export function isConnected(client: Client): boolean {
 	return client.isReady() && client.ws.shards.every((shard) => shard.status === Status.Ready);
 }
 
-/** Journalise et alerte avec la même référence. `problem` : identifiants seulement. */
-function report(app: State, source: string, error: unknown, problem?: string): void {
-	const reference = randomUUID().slice(0, 8);
-	const described = describeError(error);
-	app.logger.error({ source, reference, error: described, problem }, 'panne signalée');
-	const alert = Promise.resolve()
-		.then(() => app.alerter.alert({ source, error, reference }))
-		.catch((failure: unknown) => {
-			app.logger.warn({ source, reference, error: describeError(failure) }, 'échec non signalé');
-		});
-	app.alerts.add(alert);
-	void alert.then(() => app.alerts.delete(alert));
-}
-
 /** Une fonction : TypeScript garderait sinon la valeur lue avant un `await`. */
 function stopping(app: State): boolean {
 	return app.stopping !== undefined;
@@ -84,7 +77,7 @@ async function attempt(app: State, name: string, step: () => Promise<void>): Pro
 		await step();
 	} catch (error) {
 		app.failed = true;
-		report(app, `shutdown/${name}`, error);
+		app.reporter.report(`shutdown/${name}`, error);
 	}
 }
 
@@ -95,13 +88,14 @@ async function close(app: State): Promise<void> {
 		app.exit(1);
 	}, SHUTDOWN_TIMEOUT_MS);
 	await attempt(app, 'scheduler', () => app.scheduler.stop());
+	await attempt(app, 'interactions', () => app.interactions.drain());
 	await attempt(app, 'client', () => app.client.destroy());
 	await attempt(app, 'health', async () => {
 		// Fermée avant d'écouter, la sonde écouterait ensuite.
 		await app.listening?.catch(() => undefined);
 		await app.health.close();
 	});
-	await Promise.all(app.alerts);
+	await app.reporter.drain();
 	clearTimeout(deadline);
 	app.logger.info('bot arrêté');
 	app.exit(app.failed ? 1 : 0);
@@ -119,18 +113,22 @@ function attachListeners(app: State): void {
 	const { discord } = app.config;
 	const route = createRouter(
 		{ guildId: discord.guildId, roles: { bureau: discord.bureauRoleId } },
-		app
+		{ ...app, alerter: app.reporter.alerter }
 	);
-	app.client.on(Events.InteractionCreate, (interaction) => void route(interaction));
+	app.client.on(Events.InteractionCreate, (interaction) => {
+		if (!stopping(app)) {
+			app.interactions.add(route(interaction));
+		}
+	});
 	app.client.on(Events.Error, (error) => {
-		report(app, 'discord', error);
+		app.reporter.report('discord', error);
 	});
 	app.client.on(Events.ShardError, (error) => {
-		report(app, 'discord/shard', error);
+		app.reporter.report('discord/shard', error);
 	});
 	// Code de fermeture sans reprise : le bot reste hors ligne.
 	app.client.on(Events.ShardDisconnect, ({ code }) => {
-		report(app, 'discord/shard', new DataError('shard déconnecté', String(code)));
+		app.reporter.report('discord/shard', new DataError('shard déconnecté', String(code)));
 	});
 }
 
@@ -155,17 +153,40 @@ async function connect(app: State): Promise<void> {
 	}
 }
 
+/** Une ligne par problème, mais une seule alerte : une rafale atteindrait la limite de Discord. */
+function checkServer(app: State, guild: Guild): void {
+	const problems = checkStartup(guild, app.modules, app.config.discord.bureauRoleId);
+	if (problems.length === 0) {
+		return;
+	}
+	const source = 'startup/check';
+	const reference = newReference();
+	for (const problem of problems) {
+		app.logger.error({ source, reference, problem }, 'problème au démarrage');
+	}
+	const error = new DataError('contrôle de démarrage', String(problems.length));
+	app.reporter.report(source, error, reference);
+}
+
+/** Pendant un arrêt, un appel en cours échoue à cause de lui : ce n'est pas une panne. */
+function startupFailed(app: State, source: string, error: unknown): boolean {
+	if (stopping(app)) {
+		const described = describeError(error);
+		app.logger.warn({ source, error: described }, "démarrage interrompu par l'arrêt");
+		return false;
+	}
+	app.reporter.report(source, error);
+	return true;
+}
+
 /** Signale ce qui manque au serveur et enregistre les commandes, sans s'arrêter. */
 async function prepare(app: State, guild: Guild): Promise<void> {
-	for (const problem of checkStartup(guild, app.modules, app.config.discord.bureauRoleId)) {
-		// Une source par problème, sinon l'alerte n'enverrait que le premier.
-		report(app, `startup: ${problem}`, new DataError('contrôle de démarrage'), problem);
-	}
+	checkServer(app, guild);
 	try {
 		const commands = await syncCommands(guild, app.modules, app.i18n);
 		app.logger.info({ commands }, 'commandes enregistrées');
 	} catch (error) {
-		report(app, 'startup/commands', error);
+		startupFailed(app, 'startup/commands', error);
 	}
 }
 
@@ -177,7 +198,7 @@ async function startModules(app: State, guild: Guild): Promise<void> {
 		try {
 			await module.start?.(guild);
 		} catch (error) {
-			report(app, `module/${module.name}`, error);
+			startupFailed(app, `module/${module.name}`, error);
 		}
 	}
 }
@@ -211,12 +232,9 @@ async function start(app: State): Promise<void> {
 	try {
 		await boot(app);
 	} catch (error) {
-		if (stopping(app)) {
-			app.logger.warn({ error: describeError(error) }, 'démarrage interrompu par l’arrêt');
-			return;
+		if (startupFailed(app, `startup/${app.step}`, error)) {
+			await shutdown(app, true);
 		}
-		report(app, `startup/${app.step}`, error);
-		await shutdown(app, true);
 	}
 }
 
@@ -226,6 +244,7 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 	const stopRequested = new Promise<void>((resolve) => {
 		requestStop = resolve;
 	});
+	const reporter = createReporter(deps.alerter, deps.logger);
 	const app: State = {
 		...deps,
 		config,
@@ -234,12 +253,13 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 			{
 				now: deps.now,
 				onError: (job, error) => {
-					report(app, `job/${job}`, error);
+					reporter.report(`job/${job}`, error);
 				}
 			}
 		),
 		step: 'health',
-		alerts: new Set(),
+		reporter,
+		interactions: createPending(),
 		stopRequested,
 		requestStop,
 		failed: false
@@ -249,28 +269,8 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 		start: () => start(app),
 		stop: () => shutdown(app, false),
 		crash: (source, error) => {
-			report(app, source, error);
+			reporter.report(source, error);
 			return shutdown(app, true);
 		}
 	};
-}
-
-/** Le message d'une `ConfigError` est le nôtre et ne cite aucune valeur : il s'écrit. */
-export function logStartupFailure(logger: Logger, error: unknown): void {
-	const message = error instanceof ConfigError ? error.message : 'démarrage impossible';
-	logger.fatal({ error: describeError(error) }, message);
-}
-
-/** Charge `.env` en développement seulement, s'il existe. */
-export function loadDevelopmentEnv(
-	env: NodeJS.ProcessEnv,
-	path = '.env',
-	load = (file: string): void => {
-		process.loadEnvFile(file);
-	}
-): void {
-	const mode = env.NODE_ENV ?? '';
-	if ((mode === '' || mode === 'development') && existsSync(path)) {
-		load(path);
-	}
 }

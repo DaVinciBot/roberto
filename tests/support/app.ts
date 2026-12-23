@@ -1,0 +1,72 @@
+/* Banc d'essai du cycle de vie : une application sur de fausses dépendances. */
+
+import { vi } from 'vitest';
+import { createApp } from '../../src/app.js';
+import type { Alerter } from '../../src/core/alerter.js';
+import { createI18n } from '../../src/core/i18n.js';
+import type { JobDefinition, ModuleDefinition } from '../../src/discord/definitions.js';
+import { captureLogger } from '../adapters/support.js';
+import { BUREAU_ROLE_ID, fakeAppGuild, fakeClient, GUILD_ID } from './discord.js';
+
+const CONFIG = {
+	discord: {
+		token: 'jeton-secret',
+		applicationId: '1',
+		guildId: GUILD_ID,
+		bureauRoleId: BUREAU_ROLE_ID
+	}
+};
+
+export const job = (name = 'purge', changes: Partial<JobDefinition> = {}): JobDefinition => ({
+	name,
+	everyMs: 1000,
+	description: 'Purge',
+	botPermissions: {},
+	intents: {},
+	run: vi.fn(() => Promise.resolve()),
+	...changes
+});
+
+export const module = (
+	name: string,
+	changes: Partial<ModuleDefinition> = {}
+): ModuleDefinition => ({
+	name,
+	commands: [],
+	components: [],
+	jobs: [],
+	...changes
+});
+
+export function setup(modules: ModuleDefinition[] = [], guild = fakeAppGuild()) {
+	const discord = fakeClient(guild.guild);
+	const calls: string[] = [];
+	const note = (call: string) => {
+		calls.push(call);
+		return Promise.resolve();
+	};
+	const health = {
+		listen: vi.fn(() => note('listen')),
+		close: vi.fn(() => note('close'))
+	};
+	const alert = vi.fn<Alerter['alert']>(() => Promise.resolve());
+	const exit = vi.fn<(code: number) => void>();
+	const { logger, entries, output } = captureLogger();
+	const app = createApp(CONFIG, {
+		modules,
+		i18n: createI18n({}),
+		logger,
+		alerter: { alert },
+		client: discord.client,
+		health,
+		now: () => new Date(),
+		exit
+	});
+	const sources = () => alert.mock.calls.map(([input]) => input.source);
+	return { app, discord, guild, health, alert, exit, entries, output, sources, calls, note };
+}
+
+/** Laisse passer les promesses en attente sans avancer l'horloge. */
+export const settle = () => vi.advanceTimersByTimeAsync(0);
+
+export const never = () => new Promise<never>(() => undefined);

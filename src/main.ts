@@ -4,11 +4,12 @@ import { createAlerter } from './adapters/alerts.js';
 import { createHealthServer } from './adapters/health.js';
 import { createAlertStore } from './adapters/supabase/alertStore.js';
 import { createSupabase } from './adapters/supabase/client.js';
-import { createApp, isConnected, loadDevelopmentEnv, logStartupFailure, type App } from './app.js';
+import { createApp, isConnected, type App } from './app.js';
 import { loadConfig } from './core/config.js';
 import { createI18n } from './core/i18n.js';
 import { createLogger } from './core/logger.js';
 import { createClient } from './discord/client.js';
+import { loadDevelopmentEnv, logStartupFailure } from './environment.js';
 import { buildModules } from './wiring.js';
 
 function assemble(): App {
