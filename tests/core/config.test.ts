@@ -65,7 +65,7 @@ describe('loadConfig', () => {
 		expect(config).toMatchObject({ port: 3000, logLevel: 'info' });
 	});
 
-	it('liste toutes les variables fautives d’un coup', () => {
+	it("liste toutes les variables fautives d'un coup", () => {
 		expect(() => loadConfig({})).toThrow(ConfigError);
 		const message = messageOf(() => loadConfig({}));
 
@@ -93,7 +93,7 @@ describe('loadConfig', () => {
 		}
 	);
 
-	it('dit qu’une URL Supabase absente est requise, et non mal formée', () => {
+	it("dit qu'une URL Supabase absente est requise, et non mal formée", () => {
 		expect(failure({ SUPABASE_URL: '' })).toContain('SUPABASE_URL : variable requise');
 		expect(failure({ SUPABASE_URL: 'x' })).toContain('SUPABASE_URL : doit être une URL http(s)');
 	});
@@ -112,7 +112,7 @@ describe('loadConfig', () => {
 	});
 
 	it.each(['DISCORD_TOKEN', 'SUPABASE_SERVICE_ROLE_KEY', 'ALERT_WEBHOOK_URL'])(
-		'refuse %s passé directement par l’environnement',
+		"refuse %s passé directement par l'environnement",
 		(name) => {
 			const message = failure({ [name]: 'valeur-directe' });
 
@@ -130,7 +130,7 @@ describe('loadConfig', () => {
 	});
 
 	it.each(['pas-une-url-secrete', 'ftp://secrete.example'])(
-		'refuse l’URL d’alerte %s sans l’afficher',
+		"refuse l'URL d'alerte %s sans l'afficher",
 		(url) => {
 			const message = failure({ ALERT_WEBHOOK_URL_FILE: files.fileWith(url) });
 

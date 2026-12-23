@@ -10,7 +10,7 @@ describe('faux salon', () => {
 		await expect(fakeChannel().channel.send('bonjour')).rejects.toMatchObject({ code: 50013 });
 	});
 
-	it('n’est visible que des rôles donnés', () => {
+	it("n'est visible que des rôles donnés", () => {
 		const { channel } = fakeChannel({ visibleTo: ['2000'] });
 
 		expect(channel.permissionsFor('2000')?.has('ViewChannel')).toBe(true);

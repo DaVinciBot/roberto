@@ -8,7 +8,7 @@
  */
 
 export const PERMISSIONS = {
-	ViewChannel: 'Voir un salon et lire ce qui s’y passe.',
+	ViewChannel: "Voir un salon et lire ce qui s'y passe.",
 	SendMessages: 'Écrire des messages dans un salon.',
 	EmbedLinks: 'Afficher des encadrés et des aperçus de liens dans ses messages.'
 } as const;

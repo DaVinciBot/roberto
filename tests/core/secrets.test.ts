@@ -7,7 +7,7 @@ const files = createSecretFiles();
 afterAll(files.cleanup);
 
 describe('readSecret', () => {
-	it('retire le retour à la ligne final d’un secret', () => {
+	it("retire le retour à la ligne final d'un secret", () => {
 		expect(readSecret({ T_FILE: files.fileWith('abc\n') }, 'T')).toBe('abc');
 		expect(readSecret({ T_FILE: files.fileWith('abc\r\n') }, 'T')).toBe('abc');
 	});

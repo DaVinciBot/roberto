@@ -9,7 +9,7 @@ function capture(level: Parameters<typeof createLogger>[0] = 'info') {
 }
 
 describe('createLogger', () => {
-	it('masque les secrets et n’écrit pas le message d’une erreur', () => {
+	it("masque les secrets et n'écrit pas le message d'une erreur", () => {
 		const { logger, output } = capture();
 
 		logger.error({ token: 'abc', err: describeError(new Error('Relancer Alice')) }, 'échec');
@@ -62,7 +62,7 @@ describe('describeError', () => {
 	});
 
 	it.each(['Alice', { message: 'Alice', code: 'x' }, null, undefined])(
-		'ne recopie jamais une valeur qui n’est pas une erreur (%o)',
+		"ne recopie jamais une valeur qui n'est pas une erreur (%o)",
 		(value) => {
 			expect(describeError(value)).toEqual({ name: 'UnknownError' });
 		}
@@ -154,7 +154,7 @@ describe('describeError face à une erreur piégée', () => {
 		expect(describeError(error)).toEqual({ name: 'UnreadableError' });
 	});
 
-	it('ne recopie pas un nom qui n’est pas un texte', () => {
+	it("ne recopie pas un nom qui n'est pas un texte", () => {
 		const error = Object.assign(new Error('Alice'), { name: { contenu: 'Alice' } });
 
 		expect(describeError(error)).toEqual({ name: 'UnreadableError' });
@@ -166,7 +166,7 @@ describe('createLogger face à une erreur brute', () => {
 		['racine', (logger: Log): Log => logger],
 		['enfant', (logger: Log): Log => logger.child({ module: 'test' })]
 	])('journal %s', (_, derive) => {
-		it.each(leaks)('n’écrit que le nom et le code : %s', (_case, write) => {
+		it.each(leaks)("n'écrit que le nom et le code : %s", (_case, write) => {
 			const { logger, output } = capture();
 
 			write(derive(logger));
@@ -203,7 +203,7 @@ describe('createLogger face à une erreur brute', () => {
 		expect(output()).not.toContain('Alice');
 	});
 
-	it.each(['err', 'error'])('protège aussi les champs fixes d’un enfant : %s', (key) => {
+	it.each(['err', 'error'])("protège aussi les champs fixes d'un enfant : %s", (key) => {
 		const { logger, output } = capture();
 
 		logger.child({ [key]: apiError() }).error('échec');
@@ -279,7 +279,7 @@ const nested: [string, (logger: Log) => void][] = [
 ];
 
 describe('createLogger face à une erreur imbriquée', () => {
-	it.each(nested)('n’écrit que le nom et le code : %s', (_, write) => {
+	it.each(nested)("n'écrit que le nom et le code : %s", (_, write) => {
 		const { logger, output } = capture();
 
 		write(logger);
@@ -313,7 +313,7 @@ describe('createLogger face à une erreur imbriquée', () => {
 		expect(output()).not.toContain('Alice');
 	});
 
-	it('n’échoue pas sur un accesseur qui lève', () => {
+	it("n'échoue pas sur un accesseur qui lève", () => {
 		const { logger, output } = capture();
 		const trap = {
 			get value(): string {
@@ -327,7 +327,7 @@ describe('createLogger face à une erreur imbriquée', () => {
 		expect(output()).not.toContain('Alice');
 	});
 
-	it('ne touche ni aux dates, ni aux valeurs simples, ni à l’objet reçu', () => {
+	it("ne touche ni aux dates, ni aux valeurs simples, ni à l'objet reçu", () => {
 		const { logger, output } = capture();
 		const fields = {
 			at: new Date(0),
@@ -349,7 +349,7 @@ describe('createLogger face à une erreur imbriquée', () => {
 });
 
 describe('createLogger face aux secrets', () => {
-	it('les masque dans les champs fixes d’un enfant', () => {
+	it("les masque dans les champs fixes d'un enfant", () => {
 		const { logger, output } = capture();
 
 		logger.child({ token: 'secret-un', cfg: { url: 'secret-deux' } }).info('prêt');
@@ -430,7 +430,7 @@ describe.each([
 				logger.info({ token: 'secret', reason: apiError(), toJSON: () => ({ id: 1 }) });
 			}
 		]
-	])('n’écrit que le résultat de toJSON : %s', (_case, write) => {
+	])("n'écrit que le résultat de toJSON : %s", (_case, write) => {
 		const written = run(write);
 
 		expect(written).toContain('"id":1');
@@ -496,11 +496,11 @@ describe.each([
 				logger.child(trap()).info('m');
 			}
 		]
-	])('ne remplace que la clé dont l’accesseur lève : %s', (_case, write) => {
+	])("ne remplace que la clé dont l'accesseur lève : %s", (_case, write) => {
 		expect(JSON.parse(run(write))).toMatchObject({ id: 'gardé', bad: '[tronqué]' });
 	});
 
-	it('lit les champs d’un objet dont toJSON renvoie this', () => {
+	it("lit les champs d'un objet dont toJSON renvoie this", () => {
 		const self = {
 			a: 1,
 			token: 'secret',
@@ -535,7 +535,7 @@ describe.each([
 		expect(written).not.toContain('secret');
 	});
 
-	it('ne modifie pas l’objet de l’appelant', () => {
+	it("ne modifie pas l'objet de l'appelant", () => {
 		const reason = apiError();
 		const fields = { token: 'abc', err: reason, list: [{ url: 'u' }] };
 

@@ -31,7 +31,7 @@ describe('defineCommand, defineComponent, defineJob', () => {
 		expect(define).toThrow(/ViewChannel/);
 	});
 
-	it('refuse une raison d’intent vide', () => {
+	it("refuse une raison d'intent vide", () => {
 		expect(() => defineJob({ ...job, intents: { Guilds: '' } })).toThrow(/Guilds/);
 		expect(() => defineComponent({ ...component, intents: { Guilds: '\n' } })).toThrow(/Guilds/);
 	});
@@ -57,7 +57,7 @@ describe('defineCommand, defineComponent, defineJob', () => {
 		expect(defined.name).toBe('clear');
 	});
 
-	it('donne à chaque sorte de commande son type d’interaction', () => {
+	it("donne à chaque sorte de commande son type d'interaction", () => {
 		defineCommand({
 			...command,
 			kind: 'slash',
@@ -85,7 +85,7 @@ describe('defineCommand, defineComponent, defineJob', () => {
 		expect(message.kind).toBe('message');
 	});
 
-	it('donne à chaque sorte de composant son type d’interaction', () => {
+	it("donne à chaque sorte de composant son type d'interaction", () => {
 		defineComponent({
 			...component,
 			kind: 'button',

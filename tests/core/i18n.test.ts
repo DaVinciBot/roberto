@@ -58,7 +58,7 @@ describe('createI18n', () => {
 		}
 	);
 
-	it('rend la clé quand même le français ne l’a pas', () => {
+	it("rend la clé quand même le français ne l'a pas", () => {
 		// @ts-expect-error une clé absente de fr.json ne doit pas compiler
 		expect(i18n.forLocale('en-US')('core:error.inconnue')).toBe('core:error.inconnue');
 	});
@@ -69,7 +69,7 @@ describe('createI18n', () => {
 		expect(own.public('core:error.unavailable')).not.toBe('core:error.unavailable');
 	});
 
-	it('n’a aucun état partagé entre deux instances', () => {
+	it("n'a aucun état partagé entre deux instances", () => {
 		const other = createI18n({ essai: { fr: { salut: 'Bonjour' } } });
 
 		expect(other.public('essai:salut')).toBe('Bonjour');
@@ -78,7 +78,7 @@ describe('createI18n', () => {
 });
 
 describe('textes communs', () => {
-	it('donne la référence d’une erreur inattendue', () => {
+	it("donne la référence d'une erreur inattendue", () => {
 		expect(i18n.public('core:error.unexpected', { reference: 'abc123' })).toContain('abc123');
 	});
 
@@ -110,7 +110,7 @@ describe('fichiers de langue', () => {
 		}
 	});
 
-	it('signale les écarts d’un fichier fautif', () => {
+	it("signale les écarts d'un fichier fautif", () => {
 		const faulty = { salut: 'Hi {{name}}', tache_one: '{{count}} task', autre: 'x' };
 
 		expect(localeDifferences(fr, faulty)).toEqual([
@@ -122,7 +122,7 @@ describe('fichiers de langue', () => {
 		]);
 	});
 
-	it('accepte d’autres formes de pluriel, et une forme sans la variable', () => {
+	it("accepte d'autres formes de pluriel, et une forme sans la variable", () => {
 		const other = { ...en, seulementFr: 'x', tache_one: 'one task', tache_many: '{{count}}' };
 
 		expect(localeDifferences(fr, other)).toEqual([]);

@@ -38,13 +38,13 @@ describe('aiguillage', () => {
 		['menage:confirm:42', '42'],
 		['menage:confirm:a:b:', 'a:b:'],
 		['menage:confirm:', '']
-	])('tire de %s l’argument « %s »', async (customId, argument) => {
+	])("tire de %s l'argument « %s »", async (customId, argument) => {
 		const { spies, fake } = await run({ kind: 'button', customId });
 
 		expect(spies.button).toHaveBeenCalledWith(fake.interaction, argument, expect.anything());
 	});
 
-	it('traduit dans la langue de l’auteur et ne journalise que des identifiants', async () => {
+	it("traduit dans la langue de l'auteur et ne journalise que des identifiants", async () => {
 		let text = '';
 		const router = routerFor(
 			moduleWhose((_fake, { logger, t }) => {
@@ -61,7 +61,7 @@ describe('aiguillage', () => {
 		expect(line).toMatchObject({ command: 'clear', userId: '4000', interactionId: '3000' });
 	});
 
-	it('ne journalise pas l’argument d’un composant', async () => {
+	it("ne journalise pas l'argument d'un composant", async () => {
 		const router = routerFor(
 			moduleOf({
 				components: [
@@ -112,10 +112,10 @@ describe('existence', () => {
 		['un bouton pris pour un menu', { kind: 'menu', customId: 'menage:confirm:1' }],
 		['un formulaire inconnu', { kind: 'modal', customId: '__proto__:constructor:' }],
 		['une commande inconnue', { commandName: 'disparue' }],
-		['une propriété d’objet', { commandName: 'toString' }],
-		['une commande d’une autre sorte', { kind: 'message', commandName: 'clear' }],
+		["une propriété d'objet", { commandName: 'toString' }],
+		["une commande d'une autre sorte", { kind: 'message', commandName: 'clear' }],
 		['une commande sur un membre', { kind: 'user', commandName: 'clear' }]
-	])('répond que %s n’est plus valable', async (_case, options) => {
+	])("répond que %s n'est plus valable", async (_case, options) => {
 		const { spies, fake } = await run(options);
 
 		expect(called(spies)).toEqual([]);
@@ -141,7 +141,7 @@ describe('droits', () => {
 		expect(fake.reply).toHaveBeenCalledExactlyOnceWith(notAllowed);
 	});
 
-	it('accepte un membre brut de l’API qui a le rôle', async () => {
+	it("accepte un membre brut de l'API qui a le rôle", async () => {
 		const { spies } = await run({ ...clear, member: { roles: ['2000'] } });
 
 		expect(called(spies)).toEqual(['slash']);

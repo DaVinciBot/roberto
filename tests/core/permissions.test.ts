@@ -6,7 +6,7 @@ describe('catalogue des permissions', () => {
 		expect(PERMISSIONS).not.toHaveProperty('Administrator');
 	});
 
-	it('ne demande que l’intent Guilds', () => {
+	it("ne demande que l'intent Guilds", () => {
 		expect(Object.keys(INTENTS)).toEqual(['Guilds']);
 	});
 

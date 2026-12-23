@@ -22,7 +22,7 @@ export const clear = defineCommand({
  botPermissions: {
   ViewChannel: 'Accéder au salon où la commande est lancée.',
   ReadMessageHistory: 'Retrouver les derniers messages à supprimer.',
-  ManageMessages: 'Supprimer des messages écrits par d’autres membres.'
+  ManageMessages: "Supprimer des messages écrits par d'autres membres."
  },
  intents: {},
  execute: clearMessages

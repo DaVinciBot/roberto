@@ -61,7 +61,7 @@ function withoutEmptyValues(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 /** Note les fautes au lieu de lever, pour les réunir avec les autres. */
 function requireSecret(env: NodeJS.ProcessEnv, name: string, problems: string[]): string {
 	if (env[name] !== undefined) {
-		problems.push(`${name} : secret interdit dans l’environnement, utiliser ${name}_FILE`);
+		problems.push(`${name} : secret interdit dans l'environnement, utiliser ${name}_FILE`);
 	}
 	try {
 		const secret = readSecret(env, name);

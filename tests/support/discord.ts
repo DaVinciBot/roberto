@@ -36,7 +36,7 @@ export interface FakeInteractionOptions {
 
 /** Erreur à la manière de Discord : un code, et un message à ne jamais recopier. */
 function discordError(code: number): Error {
-	return Object.assign(new Error('Erreur de l’API Discord'), { name: 'DiscordAPIError', code });
+	return Object.assign(new Error("Erreur de l'API Discord"), { name: 'DiscordAPIError', code });
 }
 
 /** Ce que les membres voient d'une réponse. */

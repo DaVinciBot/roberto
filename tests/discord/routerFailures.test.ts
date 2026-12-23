@@ -38,7 +38,7 @@ describe('erreurs', () => {
 		expect(JSON.stringify(fake.reply.mock.calls)).not.toContain('secret');
 	});
 
-	it('dit qu’un service ne répond pas sur une panne passagère', async () => {
+	it("dit qu'un service ne répond pas sur une panne passagère", async () => {
 		const router = routerFor(moduleWhose(fail(new TransientError('secret'))));
 		const fake = fakeInteraction(clear);
 
@@ -52,7 +52,7 @@ describe('erreurs', () => {
 
 	it.each([
 		['différée en privé', { flags: MessageFlags.Ephemeral }, 0],
-		['différée en public, en retirant d’abord l’attente', {}, 1]
+		["différée en public, en retirant d'abord l'attente", {}, 1]
 	] as const)('répond en privé après une réponse %s', async (_case, defer, deletions) => {
 		const router = routerFor(
 			moduleWhose(async (interaction) => {
@@ -87,14 +87,14 @@ describe('erreurs', () => {
 		return { ...router, fake };
 	}
 
-	it('répond quand même si l’attente à retirer a déjà disparu', async () => {
+	it("répond quand même si l'attente à retirer a déjà disparu", async () => {
 		const { fake, logOutput } = await afterDeleteFailure(10008);
 
 		expect(fake.followUp).toHaveBeenCalledOnce();
 		expect(logOutput()).not.toContain('"level":"warn"');
 	});
 
-	it('ne répond pas si l’attente publique n’a pas pu être retirée', async () => {
+	it("ne répond pas si l'attente publique n'a pas pu être retirée", async () => {
 		const { fake, alert, logOutput } = await afterDeleteFailure(50013);
 
 		expect(fake.followUp).not.toHaveBeenCalled();
@@ -121,7 +121,7 @@ describe('erreurs', () => {
 	it.each<[string, (interaction: ButtonInteraction) => Promise<unknown>]>([
 		['deferUpdate', (interaction) => interaction.deferUpdate()],
 		['update', (interaction) => interaction.update('fait')]
-	])('ne retire jamais le message d’un composant après %s', async (_method, acknowledge) => {
+	])("ne retire jamais le message d'un composant après %s", async (_method, acknowledge) => {
 		const router = routerFor(
 			moduleWhoseButton(async (interaction) => {
 				await acknowledge(interaction);
@@ -140,7 +140,7 @@ describe('erreurs', () => {
 	});
 
 	it.each(['name', 'code'])(
-		'répond et alerte même si lire `%s` sur l’erreur lève',
+		"répond et alerte même si lire `%s` sur l'erreur lève",
 		async (property) => {
 			const error = Object.defineProperty(new Error('secret'), property, {
 				get: () => {
@@ -161,7 +161,7 @@ describe('erreurs', () => {
 	it.each([
 		['rejette', () => Promise.reject(new Error('secret'))],
 		['lève', fail(new Error('secret'))]
-	])('ne rejette jamais quand l’alerte et la réponse échouent : %s', async (_case, broken) => {
+	])("ne rejette jamais quand l'alerte et la réponse échouent : %s", async (_case, broken) => {
 		const router = routerFor(moduleWhose(fail(new Error('secret'))));
 		const fake = fakeInteraction(clear);
 		router.alert.mockImplementation(broken);
@@ -208,7 +208,7 @@ describe('saisie semi-automatique', () => {
 		expect(fake.respond).toHaveBeenCalledExactlyOnceWith([]);
 	});
 
-	it('n’attend pas les permissions du bot', async () => {
+	it("n'attend pas les permissions du bot", async () => {
 		const { module, spies } = spiedModule();
 		const needy = module.commands.map((c) => ({ ...c, botPermissions: { EmbedLinks: 'x' } }));
 		const router = routerFor({ ...module, commands: needy });

@@ -12,7 +12,7 @@ describe('inviteUrl', () => {
 		expect(url.searchParams.get('scope')).toBe('bot applications.commands');
 	});
 
-	it('ne compte qu’une fois une permission déclarée par plusieurs modules', () => {
+	it("ne compte qu'une fois une permission déclarée par plusieurs modules", () => {
 		const modules = [moduleWith('ViewChannel'), moduleWith('ViewChannel', 'EmbedLinks')];
 		const url = new URL(inviteUrl('123', modules));
 

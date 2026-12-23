@@ -7,7 +7,7 @@ const roles = { bureau: '2000' };
 const rule: AccessRule = { anyOf: ['bureau'] };
 
 describe('isAllowed', () => {
-	it('accepte un membre qui a l’un des rôles de la règle', () => {
+	it("accepte un membre qui a l'un des rôles de la règle", () => {
 		expect(isAllowed(['1', '2000'], rule, roles)).toBe(true);
 	});
 
@@ -22,13 +22,13 @@ describe('isAllowed', () => {
 });
 
 describe('memberRoleIds', () => {
-	it('lit les rôles d’un membre du cache', () => {
+	it("lit les rôles d'un membre du cache", () => {
 		const cached = { roles: { cache: new Map([['2000', {}]]) } };
 
 		expect(memberRoleIds(member(cached))).toEqual(['2000']);
 	});
 
-	it('lit les rôles d’un membre brut de l’API', () => {
+	it("lit les rôles d'un membre brut de l'API", () => {
 		expect(memberRoleIds(member({ roles: ['2000'] }))).toEqual(['2000']);
 	});
 
