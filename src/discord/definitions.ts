@@ -161,7 +161,7 @@ function features(module: ModuleDefinition): { feature: string; declared: Declar
 	return named.map(({ name, declared }) => ({ feature: `${module.name} / ${name}`, declared }));
 }
 
-function isPermissionName(name: string): name is PermissionName {
+export function isPermissionName(name: string): name is PermissionName {
 	return Object.hasOwn(PERMISSIONS, name);
 }
 
