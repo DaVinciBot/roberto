@@ -14,7 +14,8 @@ Aucun code n'est écrit avant la validation du plan.
 - [x] Définir le périmètre de la gestion des tâches, les rappels et le lien avec Notion
 - [x] Rédiger la [conception de la v1](docs/superpowers/specs/2026-12-23-gestion-des-taches-design.md)
 - [x] Faire valider la conception
-- [ ] Rédiger le plan de réalisation
+- [x] Rédiger le plan de réalisation : [socle](docs/superpowers/plans/2026-12-23-1-socle.md), puis [tâches](docs/superpowers/plans/2026-12-23-2-taches.md)
+- [ ] Faire valider le plan
 
 ## 3. Socle
 
