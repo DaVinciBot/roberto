@@ -166,3 +166,13 @@ describe('workflows', () => {
 		expect(read('.github/workflows/deploy.yml')).not.toMatch(/^ {2}(push|pull_request|schedule):/m);
 	});
 });
+
+describe('CI', () => {
+	it('tourne aussi pour un changement de documentation, testée elle aussi', () => {
+		expect(read('.github/workflows/ci.yml')).not.toMatch(/paths(-ignore)?:/);
+	});
+
+	it('ne propose pas de choisir une image, que Watchtower ignorerait', () => {
+		expect(read('.github/workflows/deploy.yml')).not.toContain('image_tag');
+	});
+});

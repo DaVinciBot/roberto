@@ -10,10 +10,6 @@ on:
         options:
           - staging
           - prod
-      image_tag:
-        description: Explicit tag to deploy (e.g. sha-<commit> for a rollback). Leave empty for the default (staging -> staging, prod -> main).
-        required: false
-        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.environment }}
@@ -30,7 +26,6 @@ jobs:
     with:
       runner: '["ubuntu-latest"]'
       environment: staging
-      image_tag: ${{ inputs.image_tag }}
       health_url: https://roberto.staging.davincibot.fr/health
     secrets:
       WATCHTOWER_URL: ${{ secrets.WATCHTOWER_URL }}
@@ -43,7 +38,6 @@ jobs:
     with:
       runner: '["ubuntu-latest"]'
       environment: prod
-      image_tag: ${{ inputs.image_tag }}
       health_url: https://roberto.davincibot.fr/health
     secrets:
       WATCHTOWER_URL: ${{ secrets.WATCHTOWER_URL }}

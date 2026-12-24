@@ -3,14 +3,8 @@ name: CI
 on:
   push:
     branches: [staging, main, 'release/**', 'hotfix/**']
-    paths-ignore:
-      - '**/*.md'
-      - '.vscode/**'
   pull_request:
     branches: [staging, main, 'release/**', 'hotfix/**']
-    paths-ignore:
-      - '**/*.md'
-      - '.vscode/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
