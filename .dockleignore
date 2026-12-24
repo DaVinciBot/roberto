@@ -1,0 +1,10 @@
+# Points de contrôle ignorés par dockle dans le workflow partagé `container.yml`.
+# Liste : https://github.com/goodwithtech/dockle/blob/master/CHECKPOINT.md
+
+# CIS-DI-0005, Docker Content Trust : le workflow partagé signe les images avec
+# Cosign, DCT n'entre pas dans la chaîne.
+CIS-DI-0005
+
+# CIS-DI-0008, binaires setuid et setgid hérités de Debian : le conteneur tourne
+# sans root, sans privilège système et sans élévation possible.
+CIS-DI-0008

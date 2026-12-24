@@ -1,0 +1,10 @@
+# Liste blanche : seul ce que le Dockerfile copie entre dans le contexte. Un .env,
+# un dossier secrets/ ou un fichier local ne peuvent donc pas y entrer.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!tsconfig.json
+!tsconfig.build.json
+!src

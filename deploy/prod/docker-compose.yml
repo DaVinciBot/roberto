@@ -1,0 +1,48 @@
+# Production : à copier dans /srv/roberto/prod/, avec un .env tiré de .env.example
+# et un dossier secrets/ (un fichier par secret, propriétaire 1000, mode 0400 :
+# Compose monte les fichiers tels quels). Image de la branche `main`, mise à jour à la main.
+#
+# Aucun port publié : Caddy joint le bot par le réseau `web`. La mise à jour est
+# demandée par la CI à Watchtower, d'où le label.
+
+name: roberto-prod
+
+services:
+  app:
+    image: ghcr.io/davincibot/roberto:main
+    container_name: roberto-prod
+    restart: unless-stopped
+    # Au-delà des 15 s de la sortie forcée du bot.
+    stop_grace_period: 20s
+    # Valeurs non secrètes seulement.
+    env_file: .env
+    # Ces valeurs l'emportent sur celles du .env, copié de .env.example.
+    environment:
+      NODE_ENV: production
+      DISCORD_TOKEN_FILE: /run/secrets/discord_token
+      SUPABASE_SERVICE_ROLE_KEY_FILE: /run/secrets/supabase_service_role_key
+      ALERT_WEBHOOK_URL_FILE: /run/secrets/alert_webhook_url
+    secrets: [discord_token, supabase_service_role_key, alert_webhook_url]
+    read_only: true
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=16m']
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 512m
+    pids_limit: 100
+    logging: { driver: journald, options: { tag: roberto-prod } }
+    labels:
+      - 'com.centurylinklabs.watchtower.enable=true'
+    networks:
+      - web
+
+secrets:
+  discord_token:
+    file: ./secrets/discord_token
+  supabase_service_role_key:
+    file: ./secrets/supabase_service_role_key
+  alert_webhook_url:
+    file: ./secrets/alert_webhook_url
+
+networks:
+  web:
+    external: true

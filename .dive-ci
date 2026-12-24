@@ -1,0 +1,11 @@
+# Analyse des couches, `dive --ci` dans le workflow partagé `container.yml`.
+
+rules:
+  # Part des octets de l'image qui servent réellement.
+  lowestEfficiency: 0.9
+  # Octets écrits dans une couche puis écrasés ou supprimés par une suivante.
+  # Relevé de 50 à 70 Mo : corriger libc6, OpenSSL et les autres paquets du
+  # Dockerfile les recopie dans une couche, soit environ 57 Mo comptés ici.
+  highestWastedBytes: 70MB
+  # Octets gaspillés, rapportés aux octets ajoutés au-dessus de la base.
+  highestUserWastedPercent: 0.25

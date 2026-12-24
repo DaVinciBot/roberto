@@ -1,0 +1,9 @@
+# Lint du Dockerfile, joué par le workflow partagé `container.yml` avant la construction.
+# Règles : https://github.com/hadolint/hadolint/wiki
+
+# `warning` et au-dessus font échouer le job.
+failure-threshold: warning
+
+# Registre d'où une image de base a le droit de venir.
+trustedRegistries:
+  - docker.io

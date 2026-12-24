@@ -92,7 +92,7 @@ Voir l'[ADR 0009](adr/0009-deploiement.md).
 ### Image
 
 - Construction en étapes `base`, `deps-prod`, `build` et `runtime` (`helloasso-webhooks`).
-- Base `trixie-slim`, correctifs Debian ciblés, npm et corepack retirés, caches purgés (`helloasso-webhooks`).
+- Base `trixie-slim`, correctifs Debian ciblés, npm et npx retirés (Node 26 ne livre plus corepack), caches purgés (`helloasso-webhooks`).
 - Images de base épinglées par empreinte et suivies par Dependabot.
 - `.hadolint.yaml`, `.dive-ci`, `.dockleignore` et `.checkov.yaml` à la racine (`helloasso-webhooks`).
 - Aucun secret dans l'image (`helloasso-webhooks`).
