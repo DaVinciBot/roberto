@@ -16,11 +16,12 @@ function assemble(): App {
 	loadDevelopmentEnv(process.env);
 	const config = loadConfig(process.env);
 	const logger = createLogger(config.logLevel);
-	const client = createClient();
+	const modules = buildModules();
+	const client = createClient(modules);
 	const now = () => new Date();
 	const store = createAlertStore(createSupabase(config.supabase));
 	return createApp(config, {
-		modules: buildModules(),
+		modules,
 		i18n: createI18n({}),
 		logger,
 		alerter: createAlerter(config.alertWebhookUrl, { store, logger, fetch, now }),

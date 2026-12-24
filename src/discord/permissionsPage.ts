@@ -4,11 +4,14 @@
  */
 
 import { INTENTS, PERMISSIONS, type IntentName } from '../core/permissions.js';
-import { intentUses, requiredPermissions, type ModuleDefinition, type Use } from './definitions.js';
+import {
+	ALWAYS_REQUESTED_INTENTS,
+	intentUses,
+	requiredPermissions,
+	type ModuleDefinition,
+	type Use
+} from './definitions.js';
 import { permissionBits } from './invite.js';
-
-/** Intents que le client demande, qu'une fonction les déclare ou non. */
-const ALWAYS_REQUESTED: readonly IntentName[] = ['Guilds'];
 
 /**
  * Rend un texte tel quel : ni Markdown ni HTML. Un retour à la ligne sortirait de
@@ -27,7 +30,7 @@ function useLines(uses: readonly Use[]): string[] {
 
 function intentSection(modules: readonly ModuleDefinition[], name: IntentName): string[] {
 	const uses = intentUses(modules, name);
-	const requested = ALWAYS_REQUESTED.includes(name);
+	const requested = ALWAYS_REQUESTED_INTENTS.includes(name);
 	if (!requested && uses.length === 0) {
 		return [];
 	}

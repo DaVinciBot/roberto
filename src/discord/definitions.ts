@@ -205,3 +205,14 @@ export function requiredPermissions(
 export function intentUses(modules: readonly ModuleDefinition[], name: IntentName): Use[] {
 	return usesOf(modules, (declared) => declared.intents[name]);
 }
+
+/** Intents que le client demande, qu'une fonction les déclare ou non. */
+export const ALWAYS_REQUESTED_INTENTS: readonly IntentName[] = ['Guilds'];
+
+/** Intents à demander à Discord : les précédents et ceux des modules, sans doublon. */
+export function requiredIntents(modules: readonly ModuleDefinition[]): IntentName[] {
+	const declared = modules
+		.flatMap(features)
+		.flatMap(({ declared }) => Object.keys(declared.intents) as IntentName[]);
+	return [...new Set([...ALWAYS_REQUESTED_INTENTS, ...declared])];
+}

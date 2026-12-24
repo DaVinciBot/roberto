@@ -1,6 +1,11 @@
-import { Client, GatewayIntentBits } from 'discord.js';
+import { Client, type GatewayIntentBits } from 'discord.js';
+import { INTENT_BITS, requiredIntents, type ModuleDefinition } from './definitions.js';
 
-/** Client qui ne reçoit que le strict nécessaire et ne mentionne personne sans le demander. */
-export function createClient(): Client {
-	return new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: { parse: [] } });
+export function clientIntents(modules: readonly ModuleDefinition[]): GatewayIntentBits[] {
+	return requiredIntents(modules).map((name) => INTENT_BITS[name]);
+}
+
+/** Client qui ne reçoit que ce que les modules déclarent et ne mentionne personne sans le demander. */
+export function createClient(modules: readonly ModuleDefinition[]): Client {
+	return new Client({ intents: clientIntents(modules), allowedMentions: { parse: [] } });
 }
