@@ -374,12 +374,10 @@ describe('createLogger face aux secrets', () => {
 
 describe('createLogger face aux noms de secrets', () => {
 	const config: Config = {
-		nodeEnv: 'production',
 		port: 3000,
 		logLevel: 'info',
 		discord: {
 			token: 'secret-jeton',
-			applicationId: '000000000000000001',
 			guildId: '000000000000000002',
 			bureauRoleId: '000000000000000003'
 		},

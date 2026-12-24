@@ -22,7 +22,7 @@ export type Database = {
 					source: string;
 				};
 				Insert: {
-					at?: string;
+					at?: never;
 					error_name: string;
 					id?: never;
 					reference: string;
@@ -45,7 +45,7 @@ export type Database = {
 				Insert: {
 					action: string;
 					actor_id: string;
-					at?: string;
+					at?: never;
 					details?: Json | null;
 					id?: never;
 					result: string;

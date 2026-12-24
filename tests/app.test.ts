@@ -244,7 +244,6 @@ describe('démarrage impossible', () => {
 	});
 });
 
-
 describe('démarrage dégradé', () => {
 	it('journalise chaque problème et envoie une seule alerte pour tous', async () => {
 		const permissions = { SendMessages: 'Écrire', EmbedLinks: 'Présenter' };

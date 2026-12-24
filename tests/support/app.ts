@@ -11,7 +11,6 @@ import { BUREAU_ROLE_ID, fakeAppGuild, fakeClient, GUILD_ID } from './discord.js
 const CONFIG = {
 	discord: {
 		token: 'jeton-secret',
-		applicationId: '1',
 		guildId: GUILD_ID,
 		bureauRoleId: BUREAU_ROLE_ID
 	}

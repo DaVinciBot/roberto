@@ -159,30 +159,30 @@ describe('signal pendant le démarrage', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it.each(['les commandes', 'un module'])(
-		"n'alerte pas quand %s échouent à cause de l'arrêt",
-		async (step) => {
-			let fail: (error: Error) => void = () => undefined;
-			const inFlight = () => new Promise<never>((_resolve, reject) => (fail = reject));
-			const start = step === 'un module' ? inFlight : () => Promise.resolve();
-			const { app, guild, sources, entries, exit } = setup([module('a', { start })]);
-			if (step === 'les commandes') {
-				guild.fetch.mockImplementation(inFlight);
-			}
-
-			const started = app.start();
-			await settle();
-			await app.stop();
-			fail(new Error());
-			await started;
-
-			expect(sources()).toEqual([]);
-			expect(entries()).toContainEqual(
-				expect.objectContaining({ level: 'warn', msg: "démarrage interrompu par l'arrêt" })
-			);
-			expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	it.each([
+		['les commandes', 'échouent'],
+		['un module', 'échoue']
+	])("n'alerte pas quand %s %s à cause de l'arrêt", async (step) => {
+		let fail: (error: Error) => void = () => undefined;
+		const inFlight = () => new Promise<never>((_resolve, reject) => (fail = reject));
+		const start = step === 'un module' ? inFlight : () => Promise.resolve();
+		const { app, guild, sources, entries, exit } = setup([module('a', { start })]);
+		if (step === 'les commandes') {
+			guild.fetch.mockImplementation(inFlight);
 		}
-	);
+
+		const started = app.start();
+		await settle();
+		await app.stop();
+		fail(new Error());
+		await started;
+
+		expect(sources()).toEqual([]);
+		expect(entries()).toContainEqual(
+			expect.objectContaining({ level: 'warn', msg: "démarrage interrompu par l'arrêt" })
+		);
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	});
 
 	it('ne démarre ni les modules suivants ni les tâches', async () => {
 		let finish: () => void = () => undefined;

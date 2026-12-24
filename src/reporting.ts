@@ -3,10 +3,10 @@
  * processus.
  */
 
-import { randomUUID } from 'node:crypto';
 import type { Alerter } from './core/alerter.js';
 import { describeError } from './core/errors.js';
 import type { Logger } from './core/logger.js';
+import { newReference } from './core/reference.js';
 
 export interface Pending {
 	/** Suit un travail jusqu'à sa fin, réussie ou non. */
@@ -32,8 +32,6 @@ export function createPending(): Pending {
 		}
 	};
 }
-
-export const newReference = (): string => randomUUID().slice(0, 8);
 
 export interface Reporter {
 	/** L'alerteur à donner à qui alerte : chaque envoi est suivi. */

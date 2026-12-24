@@ -7,7 +7,6 @@ const files = createSecretFiles();
 afterAll(files.cleanup);
 
 const valid: NodeJS.ProcessEnv = {
-	DISCORD_APPLICATION_ID: '000000000000000001',
 	DISCORD_GUILD_ID: '000000000000000002',
 	DISCORD_BUREAU_ROLE_ID: '000000000000000003',
 	SUPABASE_URL: 'https://projet.supabase.example',
@@ -34,12 +33,10 @@ const failure = (env: NodeJS.ProcessEnv): string =>
 describe('loadConfig', () => {
 	it('construit la configuration avec les valeurs par défaut', () => {
 		expect(loadConfig(valid)).toEqual({
-			nodeEnv: 'development',
 			port: 3000,
 			logLevel: 'info',
 			discord: {
 				token: 'jeton-factice',
-				applicationId: '000000000000000001',
 				guildId: '000000000000000002',
 				bureauRoleId: '000000000000000003'
 			},
@@ -49,14 +46,9 @@ describe('loadConfig', () => {
 	});
 
 	it('lit les valeurs fournies', () => {
-		const config = loadConfig({
-			...valid,
-			NODE_ENV: 'production',
-			PORT: '8080',
-			LOG_LEVEL: 'debug'
-		});
+		const config = loadConfig({ ...valid, PORT: '8080', LOG_LEVEL: 'debug' });
 
-		expect(config).toMatchObject({ nodeEnv: 'production', port: 8080, logLevel: 'debug' });
+		expect(config).toMatchObject({ port: 8080, logLevel: 'debug' });
 	});
 
 	it('traite une variable vide comme absente', () => {
@@ -71,7 +63,6 @@ describe('loadConfig', () => {
 
 		expect(message).toMatch(/DISCORD_GUILD_ID[^]*SUPABASE_URL/);
 		for (const name of [
-			'DISCORD_APPLICATION_ID',
 			'DISCORD_BUREAU_ROLE_ID',
 			'DISCORD_TOKEN_FILE',
 			'SUPABASE_SERVICE_ROLE_KEY_FILE',
@@ -81,7 +72,7 @@ describe('loadConfig', () => {
 		}
 	});
 
-	it.each(['DISCORD_APPLICATION_ID', 'DISCORD_GUILD_ID', 'DISCORD_BUREAU_ROLE_ID'])(
+	it.each(['DISCORD_GUILD_ID', 'DISCORD_BUREAU_ROLE_ID'])(
 		'exige un identifiant Discord de 17 à 20 chiffres pour %s',
 		(name) => {
 			for (const value of ['1'.repeat(16), '1'.repeat(21), 'abcdefghijklmnopqr']) {
@@ -129,7 +120,6 @@ describe('loadConfig', () => {
 		['PORT', '80.5'],
 		['PORT', 'abc'],
 		['LOG_LEVEL', 'verbose'],
-		['NODE_ENV', 'staging'],
 		['SUPABASE_URL', 'pas-une-url'],
 		['SUPABASE_URL', 'ftp://projet.supabase.example']
 	])('refuse %s=%s', (name, value) => {

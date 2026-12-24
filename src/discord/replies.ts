@@ -6,10 +6,10 @@ import {
 	type InteractionReplyOptions,
 	type RepliableInteraction
 } from 'discord.js';
-import { randomUUID } from 'node:crypto';
 import type { Alerter } from '../core/alerter.js';
 import { describeError } from '../core/errors.js';
 import type { Logger } from '../core/logger.js';
+import { newReference } from '../core/reference.js';
 
 /** Retire l'attente, sauf si elle a déjà disparu. Tout autre échec interdit de répondre. */
 async function removePlaceholder(interaction: RepliableInteraction): Promise<void> {
@@ -52,7 +52,7 @@ export async function reportFailure(
 	{ source, error }: { source: string; error: unknown },
 	answer: (reference: string) => Promise<unknown>
 ): Promise<void> {
-	const reference = randomUUID().slice(0, 8);
+	const reference = newReference();
 	logger.error({ source, reference, error: describeError(error) }, 'interaction en échec');
 	const attempts = await Promise.allSettled([
 		Promise.resolve().then(() => answer(reference)),

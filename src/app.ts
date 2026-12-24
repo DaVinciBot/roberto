@@ -10,18 +10,13 @@ import type { Config } from './core/config.js';
 import { DataError, describeError, TransientError } from './core/errors.js';
 import type { I18n } from './core/i18n.js';
 import type { Logger } from './core/logger.js';
+import { newReference } from './core/reference.js';
 import { createScheduler, type Scheduler } from './core/scheduler.js';
 import type { ModuleDefinition } from './discord/definitions.js';
 import { createRouter } from './discord/router.js';
 import { checkStartup } from './discord/startupCheck.js';
 import { syncCommands } from './discord/sync.js';
-import {
-	createPending,
-	createReporter,
-	newReference,
-	type Pending,
-	type Reporter
-} from './reporting.js';
+import { createPending, createReporter, type Pending, type Reporter } from './reporting.js';
 
 const READY_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;

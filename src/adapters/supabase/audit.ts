@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import type { Alerter } from '../../core/alerter.js';
 import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
+import { newReference } from '../../core/reference.js';
 import type { RobertoClient } from './client.js';
 import { assertInserted } from './errors.js';
 
@@ -39,7 +39,7 @@ export function createAuditLog(
 	}
 
 	async function report(action: string, error: unknown): Promise<void> {
-		const reference = randomUUID().slice(0, 8);
+		const reference = newReference();
 		logger.error({ action, reference, error: describeError(error) }, 'audit non écrit');
 		try {
 			await alerter.alert({ source: 'audit', error, reference });

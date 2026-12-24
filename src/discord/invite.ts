@@ -7,14 +7,3 @@ export function permissionBits(modules: readonly ModuleDefinition[]): bigint {
 		0n
 	);
 }
-
-/** Lien d'invitation qui demande exactement les permissions déclarées. */
-export function inviteUrl(applicationId: string, modules: readonly ModuleDefinition[]): string {
-	const url = new URL('https://discord.com/oauth2/authorize');
-	url.search = new URLSearchParams({
-		client_id: applicationId,
-		permissions: permissionBits(modules).toString(),
-		scope: 'bot applications.commands'
-	}).toString();
-	return url.toString();
-}

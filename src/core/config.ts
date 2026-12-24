@@ -3,12 +3,10 @@ import { ConfigError } from './errors.js';
 import { readSecret } from './secrets.js';
 
 export interface Config {
-	readonly nodeEnv: 'development' | 'test' | 'production';
 	readonly port: number;
 	readonly logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug';
 	readonly discord: {
 		token: string;
-		applicationId: string;
 		guildId: string;
 		bureauRoleId: string;
 	};
@@ -35,11 +33,6 @@ const discordId = z
 	.regex(/^\d{17,20}$/, 'doit être un identifiant Discord (17 à 20 chiffres)');
 
 const envSchema = z.object({
-	NODE_ENV: z
-		.enum(['development', 'test', 'production'], {
-			error: 'doit valoir development, test ou production'
-		})
-		.default('development'),
 	PORT: z.coerce
 		.number({ error: PORT_MESSAGE })
 		.int(PORT_MESSAGE)
@@ -51,7 +44,6 @@ const envSchema = z.object({
 			error: 'doit valoir fatal, error, warn, info ou debug'
 		})
 		.default('info'),
-	DISCORD_APPLICATION_ID: discordId,
 	DISCORD_GUILD_ID: discordId,
 	DISCORD_BUREAU_ROLE_ID: discordId,
 	SUPABASE_URL: secureUrl
@@ -110,12 +102,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 
 	const values = parsed.data;
 	return {
-		nodeEnv: values.NODE_ENV,
 		port: values.PORT,
 		logLevel: values.LOG_LEVEL,
 		discord: {
 			token,
-			applicationId: values.DISCORD_APPLICATION_ID,
 			guildId: values.DISCORD_GUILD_ID,
 			bureauRoleId: values.DISCORD_BUREAU_ROLE_ID
 		},
