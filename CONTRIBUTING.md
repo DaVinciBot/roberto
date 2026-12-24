@@ -219,9 +219,9 @@ Leurs formes sont dans [`src/discord/definitions.ts`](src/discord/definitions.ts
   ou un nom de personne. D'une erreur, le journal ne garde que le nom et le code.
 - **Répondre avant d'écrire l'audit.** Discord attend une réponse en 3 secondes, et `audit.record` peut prendre environ
   10 secondes si Supabase est en panne. Réponds, ou appelle `deferReply`, avant.
-- **Le journal d'audit n'est pas encore branché.** Le premier module qui l'utilise devra donner à `createAuditLog`
-  l'alerteur suivi, `reporter.alerter` (voir [`src/app.ts`](src/app.ts)), et non l'alerteur brut : sinon l'arrêt n'attend
-  pas ses alertes.
+- **Le journal d'audit n'est pas encore branché.** `createAuditLog` devra recevoir l'alerteur suivi, `reporter.alerter`, et
+  non l'alerteur brut : sinon l'arrêt n'attend pas ses alertes. Aucun module ne peut l'atteindre aujourd'hui :
+  [`src/app.ts`](src/app.ts) devra l'exposer avec le premier module qui en a besoin.
 - **Deux sortes d'erreurs à lever.** `TransientError` : réessayer a du sens, le membre lit « Un service ne répond pas ».
   `DataError` : il faut une action humaine, le membre reçoit une référence à signaler. Les deux déclenchent une alerte.
 - **Message public en français.** `ctx.t` suit la langue du membre : pour un message visible de tous, il faut
