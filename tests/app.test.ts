@@ -114,43 +114,100 @@ describe('démarrage', () => {
 	});
 });
 
-describe('démarrage impossible', () => {
-	const failure = () => Promise.reject(Object.assign(new TypeError('secret'), { code: 'X' }));
+const failure = () => Promise.reject(Object.assign(new TypeError('secret'), { code: 'X' }));
 
-	it.each([
-		["la sonde n'écoute pas", 'startup/health'],
-		['la connexion échoue', 'startup/discord'],
-		['le serveur est introuvable', 'startup/guild']
-	])('arrête le bot en 1 si %s', async (_, source) => {
-		const start = vi.fn(() => Promise.resolve());
-		const { app, discord, health, exit, sources, output } = setup([module('a', { start })]);
-		if (source === 'startup/health') {
-			health.listen.mockImplementation(failure);
-		} else if (source === 'startup/discord') {
-			discord.login.mockImplementation(failure);
-		} else {
-			discord.fetch.mockImplementation(failure);
-		}
+const DELAY_MS = 15 * 60_000;
+
+/** Une application dont la connexion ou la lecture du serveur échoue. */
+function failing(step: 'discord' | 'guild', modules: Parameters<typeof setup>[0] = []) {
+	const context = setup(modules);
+	const target = step === 'discord' ? context.discord.login : context.discord.fetch;
+	target.mockImplementation(failure);
+	return context;
+}
+
+describe('démarrage impossible', () => {
+	it("arrête aussitôt le bot en 1 si la sonde n'écoute pas", async () => {
+		const { app, discord, health, exit, sources, output } = setup();
+		health.listen.mockImplementation(failure);
 
 		await app.start();
 
-		expect(sources()).toEqual([source]);
-		expect(output()).toContain(source);
+		expect(sources()).toEqual(['startup/health']);
 		expect(output()).not.toContain('secret');
-		expect(start).not.toHaveBeenCalled();
-		expect(discord.destroy).toHaveBeenCalledOnce();
+		expect(discord.login).not.toHaveBeenCalled();
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it.each(['discord', 'guild'] as const)(
+		"attend 15 minutes, hors ligne, avant de sortir en 1 si l'étape %s échoue",
+		async (step) => {
+			const start = vi.fn(() => Promise.resolve());
+			const context = failing(step, [module('a', { start })]);
+			const { app, discord, health, exit, sources, entries, output } = context;
+
+			const started = app.start();
+			await vi.advanceTimersByTimeAsync(DELAY_MS - 1);
+
+			expect(sources()).toEqual([`startup/${step}`]);
+			expect(discord.destroy).toHaveBeenCalled();
+			expect(isConnected(discord.client)).toBe(false);
+			expect(health.close).not.toHaveBeenCalled();
+			expect(exit).not.toHaveBeenCalled();
+			expect(entries()).toContainEqual(
+				expect.objectContaining({
+					level: 'error',
+					source: `startup/${step}`,
+					delayMs: DELAY_MS,
+					msg: 'démarrage impossible : nouvel essai après un redémarrage'
+				})
+			);
+			await vi.advanceTimersByTimeAsync(1);
+			await started;
+
+			expect(start).not.toHaveBeenCalled();
+			expect(output()).not.toContain('secret');
+			expect(health.close).toHaveBeenCalledOnce();
+			expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+			expect(vi.getTimerCount()).toBe(0);
+		}
+	);
+
+	it('sort aussitôt en 1 sur un signal reçu pendant cette attente', async () => {
+		const { app, health, exit } = failing('guild');
+		const started = app.start();
+		await settle();
+
+		await app.stop();
+		await started;
+
 		expect(health.close).toHaveBeenCalledOnce();
 		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
-	it("ne se connecte pas si la sonde n'écoute pas", async () => {
-		const { app, discord, health } = setup();
-		health.listen.mockImplementation(failure);
+	it("s'arrête comme d'habitude sur une erreur survenue pendant cette attente", async () => {
+		const { app, exit, sources } = failing('discord');
+		const started = app.start();
+		await settle();
 
-		await app.start();
+		await app.crash('process/uncaughtException', new Error());
+		await started;
 
-		expect(discord.login).not.toHaveBeenCalled();
+		expect(sources()).toEqual(['startup/discord', 'process/uncaughtException']);
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('ne reste pas bloqué si la fermeture du client ne rend pas la main', async () => {
+		const { app, discord, exit } = failing('guild');
+		discord.destroy.mockImplementation(never);
+
+		void app.start();
+		await vi.advanceTimersByTimeAsync(DELAY_MS + 15_000);
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
 	});
 
 	it.each([
@@ -162,12 +219,13 @@ describe('démarrage impossible', () => {
 
 		const started = app.start();
 		await vi.advanceTimersByTimeAsync(29_999);
-		expect(exit).not.toHaveBeenCalled();
+		expect(sources()).toEqual([]);
 		await vi.advanceTimersByTimeAsync(1);
+		expect(sources()).toEqual(['startup/discord']);
+		await vi.advanceTimersByTimeAsync(DELAY_MS);
 		await started;
 
 		expect(discord.fetch).not.toHaveBeenCalled();
-		expect(sources()).toEqual(['startup/discord']);
 		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
 	});
 
@@ -185,6 +243,7 @@ describe('démarrage impossible', () => {
 		await app.stop();
 	});
 });
+
 
 describe('démarrage dégradé', () => {
 	it('journalise chaque problème et envoie une seule alerte pour tous', async () => {

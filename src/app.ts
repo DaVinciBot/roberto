@@ -25,6 +25,11 @@ import {
 
 const READY_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
+/**
+ * Attente avant de sortir quand Discord ou le serveur manquent : un redémarrage
+ * immédiat bouclerait, avec une alerte et une session Discord à chaque tour.
+ */
+const RESTART_DELAY_MS = 15 * 60_000;
 
 interface AppDeps {
 	modules: readonly ModuleDefinition[];
@@ -54,7 +59,10 @@ interface State extends AppDeps {
 }
 
 export interface App {
-	/** Ne rejette jamais : un démarrage impossible arrête le processus en 1. */
+	/**
+	 * Ne rejette jamais : un démarrage impossible arrête le processus en 1, après
+	 * une attente si Discord ou le serveur manquent.
+	 */
 	start(): Promise<void>;
 	/** Arrêt demandé : sortie 0. */
 	stop(): Promise<void>;
@@ -228,13 +236,38 @@ async function boot(app: State): Promise<void> {
 	}
 }
 
+/**
+ * Ferme le client, la sonde répondant alors 503, puis attend. Une demande
+ * d'arrêt ou une panne coupe l'attente.
+ */
+async function holdBeforeRestart(app: State): Promise<void> {
+	// Un signal reçu pendant l'attente arrête un démarrage qui a échoué : sortie 1.
+	app.failed = true;
+	app.logger.error(
+		{ source: `startup/${app.step}`, delayMs: RESTART_DELAY_MS },
+		'démarrage impossible : nouvel essai après un redémarrage'
+	);
+	// Sans l'attendre : une fermeture bloquée ne doit pas empêcher la sortie.
+	void attempt(app, 'client', () => app.client.destroy());
+	let timer: NodeJS.Timeout | undefined;
+	const delay = new Promise<void>((resolve) => {
+		timer = setTimeout(resolve, RESTART_DELAY_MS);
+	});
+	await Promise.race([delay, app.stopRequested]);
+	clearTimeout(timer);
+}
+
 async function start(app: State): Promise<void> {
 	try {
 		await boot(app);
 	} catch (error) {
-		if (startupFailed(app, `startup/${app.step}`, error)) {
-			await shutdown(app, true);
+		if (!startupFailed(app, `startup/${app.step}`, error)) {
+			return;
 		}
+		if (app.step !== 'health') {
+			await holdBeforeRestart(app);
+		}
+		await shutdown(app, true);
 	}
 }
 
