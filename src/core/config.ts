@@ -17,12 +17,18 @@ export interface Config {
 }
 
 const PORT_MESSAGE = 'doit être un entier entre 1 et 65535';
-const URL_MESSAGE = 'doit être une URL http(s)';
+const URL_MESSAGE = 'doit être une URL https (http : boucle locale seulement)';
+/** Sans chiffrement, un secret ne doit pas quitter la machine. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-const httpUrl = z.url({
-	protocol: /^https?$/,
-	error: (issue) => (issue.input === undefined ? 'variable requise' : URL_MESSAGE)
-});
+function isSecureUrl(value: string): boolean {
+	const url = URL.parse(value);
+	return (
+		url?.protocol === 'https:' || (url?.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))
+	);
+}
+
+const secureUrl = z.string({ error: 'variable requise' }).refine(isSecureUrl, URL_MESSAGE);
 
 const discordId = z
 	.string({ error: 'variable requise' })
@@ -48,7 +54,7 @@ const envSchema = z.object({
 	DISCORD_APPLICATION_ID: discordId,
 	DISCORD_GUILD_ID: discordId,
 	DISCORD_BUREAU_ROLE_ID: discordId,
-	SUPABASE_URL: httpUrl
+	SUPABASE_URL: secureUrl
 });
 
 /** Une variable laissée vide (`FOO=`) vaut une variable absente. */
@@ -93,7 +99,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 	const token = requireSecret(source, 'DISCORD_TOKEN', problems);
 	const serviceRoleKey = requireSecret(source, 'SUPABASE_SERVICE_ROLE_KEY', problems);
 	const alertWebhookUrl = requireSecret(source, 'ALERT_WEBHOOK_URL', problems);
-	if (alertWebhookUrl !== '' && !httpUrl.safeParse(alertWebhookUrl).success) {
+	if (alertWebhookUrl !== '' && !isSecureUrl(alertWebhookUrl)) {
 		problems.push(`ALERT_WEBHOOK_URL_FILE : le contenu ${URL_MESSAGE}`);
 	}
 

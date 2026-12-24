@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Config } from '../../src/core/config.js';
 import { ConfigError, DataError, describeError, TransientError } from '../../src/core/errors.js';
 import { createLogger } from '../../src/core/logger.js';
 
@@ -369,6 +370,76 @@ describe('createLogger face aux secrets', () => {
 			expect(output()).not.toMatch(/secret-/);
 		}
 	);
+});
+
+describe('createLogger face aux noms de secrets', () => {
+	const config: Config = {
+		nodeEnv: 'production',
+		port: 3000,
+		logLevel: 'info',
+		discord: {
+			token: 'secret-jeton',
+			applicationId: '000000000000000001',
+			guildId: '000000000000000002',
+			bureauRoleId: '000000000000000003'
+		},
+		supabase: { url: 'https://projet.supabase.example', serviceRoleKey: 'secret-cle' },
+		alertWebhookUrl: 'https://alertes.example/secret-webhook'
+	};
+
+	it.each([
+		['au premier niveau', config],
+		['imbriquée', { a: { config } }]
+	])("n'écrit aucun des trois secrets d'une configuration %s", (_, fields) => {
+		const { logger, output } = capture();
+
+		logger.info(fields, 'configuration');
+		logger.child({ config }).info('enfant');
+
+		expect(output()).not.toMatch(/secret-/);
+		expect(output()).toContain('000000000000000002');
+	});
+
+	it.each([
+		'Token',
+		'notionToken',
+		'refresh_token',
+		'apikey',
+		'apiKey',
+		'clientSecret',
+		'password',
+		'alertWebhookUrl',
+		'Authorization',
+		'proxy-authorization',
+		'URL'
+	])('masque %s, quelle que soit sa casse', (key) => {
+		const { logger, output } = capture();
+
+		logger.info({ [key]: 'valeur-cachee' });
+
+		expect(output()).not.toContain('valeur-cachee');
+	});
+
+	it('garde les champs que le bot journalise', () => {
+		const { logger, output } = capture();
+		const fields = {
+			source: 'a',
+			reference: 'b',
+			destination: 'c',
+			problem: 'd',
+			commands: 'e',
+			action: 'f',
+			command: 'g',
+			component: 'h',
+			userId: 'i',
+			interactionId: 'j',
+			delayMs: 1
+		};
+
+		logger.info(fields);
+
+		expect(JSON.parse(output())).toMatchObject(fields);
+	});
 });
 
 /** Instance dont `toJSON` cache des champs que pino lirait sur l'objet lui-même. */

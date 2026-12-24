@@ -4,10 +4,17 @@ import { describeError } from './errors.js';
 
 export type { Logger };
 
-const SECRET_KEYS = new Set(['token', 'serviceRoleKey', 'authorization', 'url']);
+/** Fins de nom qui désignent un secret, en minuscules : `apiKey`, `alertWebhookUrl`… */
+const SECRET_SUFFIXES = ['token', 'key', 'secret', 'password', 'webhookurl', 'authorization'];
 const ERROR_KEYS = new Set(['err', 'error']);
 const MAX_DEPTH = 8;
 const TRUNCATED = '[tronqué]';
+
+/** La casse ne compte pas. `url` seul est masqué : celle d'un webhook le porte. */
+function isSecretKey(key: string): boolean {
+	const name = key.toLowerCase();
+	return name === 'url' || SECRET_SUFFIXES.some((suffix) => name.endsWith(suffix));
+}
 
 /** Vrai pour le résultat de `describeError` : `{ name, code? }` et rien d'autre. */
 function isDescribed(value: unknown): boolean {
@@ -67,7 +74,7 @@ function copy(value: unknown, ancestors: readonly object[]): unknown {
 	return Object.fromEntries(
 		Object.keys(value).map((key) => {
 			const field = clean(() => Reflect.get(value, key), path);
-			return [key, SECRET_KEYS.has(key) && field !== undefined ? '[redacted]' : field];
+			return [key, isSecretKey(key) && field !== undefined ? '[redacted]' : field];
 		})
 	);
 }

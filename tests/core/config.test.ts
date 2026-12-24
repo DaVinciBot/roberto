@@ -95,8 +95,33 @@ describe('loadConfig', () => {
 
 	it("dit qu'une URL Supabase absente est requise, et non mal formée", () => {
 		expect(failure({ SUPABASE_URL: '' })).toContain('SUPABASE_URL : variable requise');
-		expect(failure({ SUPABASE_URL: 'x' })).toContain('SUPABASE_URL : doit être une URL http(s)');
+		expect(failure({ SUPABASE_URL: 'x' })).toContain('SUPABASE_URL : doit être une URL https');
 	});
+
+	it.each([
+		'http://localhost:54321',
+		'http://127.0.0.1:54321',
+		'http://[::1]:54321',
+		'https://projet.supabase.example'
+	])('accepte %s, pour Supabase comme pour les alertes', (url) => {
+		const env = { SUPABASE_URL: url, ALERT_WEBHOOK_URL_FILE: files.fileWith(url) };
+
+		expect(() => loadConfig({ ...valid, ...env })).not.toThrow();
+	});
+
+	it.each(['http://projet.supabase.example', 'http://localhost.example', 'http://192.168.0.1'])(
+		'refuse %s, en clair hors de la machine',
+		(url) => {
+			const message = failure({
+				SUPABASE_URL: url,
+				ALERT_WEBHOOK_URL_FILE: files.fileWith(url)
+			});
+
+			expect(message).toContain('SUPABASE_URL : doit être une URL https');
+			expect(message).toContain('ALERT_WEBHOOK_URL_FILE : le contenu doit être une URL https');
+			expect(message).not.toContain(url);
+		}
+	);
 
 	it.each([
 		['PORT', '0'],
