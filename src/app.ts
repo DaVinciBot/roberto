@@ -20,10 +20,7 @@ import { createPending, createReporter, type Pending, type Reporter } from './re
 
 const READY_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
-/**
- * Attente avant de sortir quand Discord ou le serveur manquent : un redémarrage
- * immédiat bouclerait, avec une alerte et une session Discord à chaque tour.
- */
+/** Sans Discord ni serveur, redémarrer aussitôt bouclerait : alertes et sessions en rafale. */
 const RESTART_DELAY_MS = 15 * 60_000;
 
 interface AppDeps {
@@ -54,10 +51,7 @@ interface State extends AppDeps {
 }
 
 export interface App {
-	/**
-	 * Ne rejette jamais : un démarrage impossible arrête le processus en 1, après
-	 * une attente si Discord ou le serveur manquent.
-	 */
+	/** Ne rejette jamais : un démarrage impossible finit par sortir en 1. */
 	start(): Promise<void>;
 	/** Arrêt demandé : sortie 0. */
 	stop(): Promise<void>;
@@ -231,10 +225,7 @@ async function boot(app: State): Promise<void> {
 	}
 }
 
-/**
- * Ferme le client, la sonde répondant alors 503, puis attend. Une demande
- * d'arrêt ou une panne coupe l'attente.
- */
+/** Client fermé, donc `/health` à 503. Un arrêt ou une panne coupe l'attente. */
 async function holdBeforeRestart(app: State): Promise<void> {
 	// Un signal reçu pendant l'attente arrête un démarrage qui a échoué : sortie 1.
 	app.failed = true;
