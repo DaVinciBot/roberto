@@ -41,8 +41,7 @@ cp .env.example .env
 mkdir secrets
 ```
 
-Dans `.env`, remplace les valeurs factices. Chaque variable y est expliquée. L'identifiant de l'application est sur sa
-page « General Information » du portail Discord.
+Dans `.env`, remplace les valeurs factices. Chaque variable y est expliquée.
 
 Crée ensuite trois fichiers **avec un éditeur de texte**, sans extension, un secret par fichier :
 
@@ -72,7 +71,8 @@ pnpm dev
 ```
 
 Le bot redémarre à chaque fichier modifié. Il a démarré quand le journal affiche `bot démarré`, et il paraît alors en ligne.
-`curl -i http://localhost:3000/health` répond 200.
+`curl -i http://localhost:3000/health` répond 200. Si Discord ou le serveur manquent (`startup/discord`, `startup/guild`),
+le bot attend 15 minutes avant de sortir : `Ctrl+C` l'arrête aussitôt.
 
 **Sous Windows, ne teste pas l'arrêt avec `pnpm dev`** : le surveillant peut tuer le processus sans lui laisser le temps de
 s'arrêter. Utilise plutôt :
