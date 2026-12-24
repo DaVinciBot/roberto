@@ -71,6 +71,27 @@ describe.each(['staging', 'prod'])('déploiement %s', (environment) => {
 		expect(compose).toContain(`\n    ${setting}\n`);
 	});
 
+	it('force le mode production, quel que soit le .env', () => {
+		expect(compose).toContain('\n      NODE_ENV: production\n');
+	});
+
+	it('monte les trois secrets dans le service', () => {
+		expect(compose).toContain(
+			'\n    secrets: [discord_token, supabase_service_role_key, alert_webhook_url]\n'
+		);
+	});
+
+	it('se laisse mettre à jour par Watchtower', () => {
+		expect(compose).toContain(
+			"\n    labels:\n      - 'com.centurylinklabs.watchtower.enable=true'\n"
+		);
+	});
+
+	it('rejoint Caddy par le réseau web', () => {
+		expect(compose).toContain('\n    networks:\n      - web\n');
+		expect(compose).toContain('\nnetworks:\n  web:\n    external: true');
+	});
+
 	it('ne publie aucun port', () => {
 		expect(compose).not.toMatch(/\bports:/);
 	});
@@ -92,6 +113,34 @@ describe.each(['staging', 'prod'])('déploiement %s', (environment) => {
 
 	it("journalise sous le nom de l'environnement", () => {
 		expect(compose).toContain(`tag: roberto-${environment}`);
+	});
+});
+
+/** Les blocs qui entourent chaque `reverse_proxy`, du plus proche au plus lointain. */
+function blocksAroundProxies(caddyfile: string): string[][] {
+	const open: string[] = [];
+	const around: string[][] = [];
+	for (const line of caddyfile.split('\n').map((raw) => raw.trim())) {
+		if (line.startsWith('reverse_proxy')) {
+			around.push([...open].reverse());
+		}
+		if (line.endsWith('{')) {
+			open.push(line.slice(0, -1).trim());
+		} else if (line === '}') {
+			open.pop();
+		}
+	}
+	return around;
+}
+
+describe('Caddy', () => {
+	it('ne relaie vers le bot que sous `handle /health`', () => {
+		const around = blocksAroundProxies(read('deploy/Caddyfile.snippet'));
+
+		expect(around).toHaveLength(2);
+		for (const [closest] of around) {
+			expect(closest).toBe('handle /health');
+		}
 	});
 });
 

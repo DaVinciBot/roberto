@@ -6,6 +6,8 @@ rules:
   # Octets écrits dans une couche puis écrasés ou supprimés par une suivante.
   # Relevé de 50 à 70 Mo : corriger libc6, OpenSSL et les autres paquets du
   # Dockerfile les recopie dans une couche, soit environ 57 Mo comptés ici.
+  # Revenir à 50 Mo quand une nouvelle empreinte de la base contiendra ces
+  # correctifs, et que la liste du Dockerfile pourra être vidée.
   highestWastedBytes: 70MB
   # Octets gaspillés, rapportés aux octets ajoutés au-dessus de la base.
   highestUserWastedPercent: 0.25
