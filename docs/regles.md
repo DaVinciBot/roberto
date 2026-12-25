@@ -25,7 +25,7 @@ DaVinciBot, il est nommé entre parenthèses.
 
 - pnpm épinglé par `packageManager`, lockfile gelé (`helloasso-webhooks`).
 - Scripts `check`, `lint`, `test:unit` et `build` : ce sont les noms que lance la CI partagée (`shared-workflows`).
-- Une seule version de Node 24, identique dans `.nvmrc` et le Dockerfile, vérifiée par un test.
+- Une seule version de Node 26, identique dans `.nvmrc` et le Dockerfile, vérifiée par un test.
 - Aucune licence : `"license": "UNLICENSED"` et `"private": true` (`helloasso-webhooks`).
 
 ## 2. Architecture
@@ -55,13 +55,15 @@ Voir l'[ADR 0002](adr/0002-permissions-declarees.md).
 - Il part sans permission ; chaque fonctionnalité déclare les siennes et leur raison.
 - Il n'a jamais `Administrator`.
 - Il ne lit pas le contenu des messages, sauf si une fonctionnalité l'exige.
-- Au démarrage, il contrôle ses permissions, l'ordre des rôles et les salons.
+- Au démarrage, il contrôle que le rôle du bureau existe, que ses permissions sont là et qu'il n'a pas `Administrator`.
+  L'ordre des rôles et les salons seront contrôlés avec le premier module qui en dépend.
 
 ### Ce que les membres peuvent faire
 
 - Les rôles sont désignés par leur identifiant dans la configuration, jamais par leur nom.
 - Les commandes du staff sont masquées par défaut. Les droits sont revérifiés à l'exécution, puis à chaque clic.
-- Le bot refuse de distribuer un rôle qui porte une permission de modération ou d'administration.
+- Le bot refuse de distribuer un rôle qui porte une permission de modération ou d'administration (à écrire avec le
+  premier module qui distribue des rôles : aucun ne le fait encore).
 - Chaque message envoyé précise qui il a le droit de mentionner, par `allowed_mentions` (`rallly-crosspoll-notifier`).
 
 ## 4. Serveur et données
@@ -79,11 +81,14 @@ Voir les ADR [0005](adr/0005-supabase.md) (Supabase) et [0008](adr/0008-file-d-a
 
 Voir l'[ADR 0007](adr/0007-journaux.md).
 
-- Les journaux techniques sont en JSON sur la sortie standard, avec pino ; `redact` masque les secrets
-  (`helloasso-webhooks`).
+- Les journaux techniques sont en JSON sur la sortie standard, avec pino (`helloasso-webhooks`).
+- Un nettoyeur maison ([`logger.ts`](../src/core/logger.ts)) masque les champs dont le nom désigne un secret et ne garde
+  d'une erreur que son nom et son code.
 - Un membre est désigné par son identifiant, jamais par son nom.
 - Le contenu d'un message, d'un MP ou d'un formulaire n'est jamais journalisé.
-- Un test échoue si un nom ou un texte libre atteint les journaux.
+- Des tests vérifient que ni le message d'une erreur ni un secret sous un nom connu n'atteint les journaux. Rien ne repère
+  un nom ou un texte libre écrit à la main dans un champ ou une ligne : chaque module qui manipule du contenu devra avoir ce
+  test.
 
 ## 6. Image et conteneur
 
@@ -92,7 +97,7 @@ Voir l'[ADR 0009](adr/0009-deploiement.md).
 ### Image
 
 - Construction en étapes `base`, `deps-prod`, `build` et `runtime` (`helloasso-webhooks`).
-- Base `trixie-slim`, correctifs Debian ciblés, npm et corepack retirés, caches purgés (`helloasso-webhooks`).
+- Base `trixie-slim`, correctifs Debian ciblés, npm et npx retirés (Node 26 ne livre plus corepack), caches purgés (`helloasso-webhooks`).
 - Images de base épinglées par empreinte et suivies par Dependabot.
 - `.hadolint.yaml`, `.dive-ci`, `.dockleignore` et `.checkov.yaml` à la racine (`helloasso-webhooks`).
 - Aucun secret dans l'image (`helloasso-webhooks`).

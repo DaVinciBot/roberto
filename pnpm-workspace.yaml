@@ -1,0 +1,10 @@
+allowBuilds:
+  esbuild: true
+
+# pnpm 11 ne lit plus ce réglage dans `.npmrc`.
+engineStrict: true
+
+# Une seule version des types de Node, y compris pour les dépendances transitives :
+# celle de la version exécutée en production.
+overrides:
+  '@types/node': $@types/node

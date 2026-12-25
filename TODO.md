@@ -1,7 +1,5 @@
 # TODO
 
-Aucun code n'est écrit avant la validation du plan.
-
 ## 1. Cadrage
 
 - [x] Règles du projet : [`docs/regles.md`](docs/regles.md)
@@ -15,20 +13,33 @@ Aucun code n'est écrit avant la validation du plan.
 - [x] Rédiger la [conception de la v1](docs/superpowers/specs/2026-12-23-gestion-des-taches-design.md)
 - [x] Faire valider la conception
 - [x] Rédiger le plan de réalisation : [socle](docs/superpowers/plans/2026-12-23-1-socle.md), puis [tâches](docs/superpowers/plans/2026-12-23-2-taches.md)
-- [ ] Faire valider le plan
+- [x] Faire valider le plan
 
 ## 3. Socle
 
-- [ ] Outillage, CI partagée
-- [ ] Configuration validée, journaux, erreurs, arrêt propre
-- [ ] Un seul serveur servi, refus de tout le reste
-- [ ] Déclaration des permissions, `docs/permissions.md` généré, contrôle au démarrage
-- [ ] Textes et langues
+- [x] Outillage, CI partagée
+- [x] Configuration validée, journaux, erreurs, arrêt propre
+- [x] Un seul serveur servi, refus de tout le reste
+- [x] Déclaration des permissions, `docs/permissions.md` généré, contrôle au démarrage
+- [x] Textes et langues
+- [x] Alertes et journal d'audit (l'audit sera branché avec le premier module qui l'utilise)
+- [x] Image, `/health`, compose durci
+- [x] Guide de [contribution](CONTRIBUTING.md) et [runbook](docs/exploitation.md)
+
+### À faire à la main
+
+Le détail est dans [`docs/exploitation.md`](docs/exploitation.md).
+
+- [ ] Essayer le bot sur un serveur de test : démarrage, `/health`, arrêt, alerte
 - [ ] PR dans `Supabased` : schéma `roberto`, droits, types
-- [ ] Alertes et journal d'audit
-- [ ] Image, `/health`, compose durci
+- [ ] Publier les types, puis les utiliser à la place de `src/adapters/supabase/database.ts`
+- [ ] PR vers `staging` : CI, conteneur et analyse au vert
+- [ ] GitHub : secrets, environnements, branche `staging`, protection des branches, accès à l'image
 - [ ] Sous-domaines, règles Caddy et réglage de `journald` sur le VPS
-- [ ] Applications Discord de staging et de production, runbook, premier déploiement
+- [ ] Applications Discord de staging et de production
+- [ ] Premier déploiement, puis contrôle de ce que Watchtower conserve
+- [ ] Provoquer une alerte en staging
+- [ ] [Vérifications restantes](docs/exploitation.md#ce-qui-reste-à-vérifier)
 
 ## 4. Modules
 
