@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { createI18n } from '../../../src/core/i18n.js';
 import type { Task } from '../../../src/modules/tasks/domain/task.js';
 import {
 	checkDraft,
 	createDrafts,
+	editChanges,
 	editDraft,
 	type Draft
 } from '../../../src/modules/tasks/drafts.js';
+import fr from '../../../src/modules/tasks/locales/fr.json' with { type: 'json' };
+import { editForm, readForm } from '../../../src/modules/tasks/views/forms.js';
+import { submitModal, type Answers } from '../../support/modalSubmit.js';
 
 const MINUTE = 60_000;
 
@@ -241,5 +246,70 @@ describe("brouillon d'une tâche à modifier", () => {
 		expect(long.title).toBe('a'.repeat(199));
 		expect(long.titleCut).toBe(true);
 		expect(long.original?.title).toBe(long.title);
+	});
+});
+
+const t = createI18n({ tasks: { fr } }).public;
+
+describe('modification, du formulaire aux champs envoyés', () => {
+	const all = poles(27);
+	const current = task({
+		title: 'a'.repeat(250),
+		assigneeIds: ['n-zoe', 'n-ada'],
+		due: { start: '2026-01-10T14:00:00.000+01:00', end: '2028-01-01' },
+		priority: 'Haute',
+		poleIds: all.map(({ id }) => id)
+	});
+
+	/** Ouvre le formulaire de la tâche, l'envoie avec ces saisies et le vérifie. */
+	function submit(answers: Answers, known = all) {
+		const opened = editDraft(current, all, accounts);
+		const submitted = submitModal(editForm('cle', opened, known, t), answers);
+		const read = readForm(submitted, opened);
+		const checked = checkDraft(read, accounts, TODAY);
+		if (!checked.ok) {
+			throw new Error(checked.reason);
+		}
+		return { checked: checked.task, changes: editChanges(read, checked.task, current) };
+	}
+
+	it('ne change que le champ touché, et garde tout le reste', () => {
+		const { checked, changes } = submit({ priority: ['Basse'] });
+		expect(changes).toEqual({ priority: 'Basse' });
+		expect(checked.assigneeIds).toEqual(['n-ada', 'n-zoe']);
+		expect(new Set(checked.poleIds)).toEqual(new Set(current.poleIds));
+		expect(checked.due).toBe('2026-01-10');
+	});
+
+	it("n'envoie rien quand rien ne change, même dans un autre ordre", () => {
+		const shown = editDraft(current, all, accounts).poleIds;
+		expect(submit({}).changes).toEqual({});
+		expect(submit({ pole: [...shown].reverse(), due: '2026-01-10' }).changes).toEqual({});
+		// Un pôle choisi qui a quitté la liste entre-temps reste.
+		expect(submit({}, all.slice(1)).changes).toEqual({});
+	});
+
+	it('envoie les listes entières, valeurs cachées comprises', () => {
+		expect(submit({ assignees: [], pole: ['p0'] }).changes).toEqual({
+			assigneeIds: ['n-zoe'],
+			poleIds: ['p0', 'p25', 'p26']
+		});
+	});
+
+	it("envoie le titre réécrit, et vide la priorité et l'échéance", () => {
+		const { changes } = submit({ title: 'Court', priority: [], due: '' });
+		expect(changes).toEqual({ title: 'Court', priority: null, due: null });
+	});
+
+	it("déplace l'échéance en gardant l'heure et la fin", () => {
+		expect(submit({ due: '15/01/2027' }).changes).toEqual({
+			due: { start: '2027-01-15T14:00:00.000+01:00', end: '2028-01-01' }
+		});
+	});
+
+	it('refuse un brouillon de création', () => {
+		expect(() => editChanges(draft(), { ...draft(), assigneeIds: [] }, current)).toThrow(
+			"brouillon sans valeurs d'origine"
+		);
 	});
 });

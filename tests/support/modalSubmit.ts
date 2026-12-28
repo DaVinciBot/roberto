@@ -22,9 +22,8 @@ interface SentModal {
 }
 
 /** Ce que Discord renvoie pour un champ : une chaîne pour un texte, une liste sinon. */
-function answerOf(sent: SentComponent, answers: Answers): object {
+function answerOf(sent: SentComponent, given: Answers[string] | undefined): object {
 	const { type, custom_id } = sent;
-	const given = answers[custom_id];
 	if (type === ComponentType.TextInput) {
 		return { type, custom_id, value: given ?? sent.value ?? '' };
 	}
@@ -47,7 +46,16 @@ function resolvedUsers(components: readonly object[]): object {
 
 export function submitModal(modal: ModalBuilder, answers: Answers = {}): ModalSubmitInteraction {
 	const sent = modal.toJSON() as unknown as SentModal;
-	const components = sent.components.map(({ component }) => answerOf(component, answers));
+	/* Le champ des pôles peut porter une suite après « : » : les saisies le nomment sans elle. */
+	const nameOf = ({ custom_id }: SentComponent) => custom_id.split(':')[0] ?? custom_id;
+	const names = new Set(sent.components.map(({ component }) => nameOf(component)));
+	const unknown = Object.keys(answers).filter((key) => !names.has(key));
+	if (unknown.length > 0) {
+		throw new Error(`saisie sans champ : ${unknown.join(', ')}`);
+	}
+	const components = sent.components.map(({ component }) =>
+		answerOf(component, answers[nameOf(component)])
+	);
 	const payload = {
 		id: '3000',
 		application_id: '7000',

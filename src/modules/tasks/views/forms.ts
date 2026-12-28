@@ -48,7 +48,9 @@ function textInput(settings: TextSettings): TextInputBuilder {
 }
 
 function titleField(draft: Draft, t: Translate): LabelBuilder {
-	const hint = draft.titleCut ? 'tasks:form.title.cut' : undefined;
+	// Réécrit, le titre remplace l'original : l'avertissement n'a plus lieu d'être.
+	const cut = draft.titleCut && draft.title === draft.original?.title;
+	const hint = cut ? 'tasks:form.title.cut' : undefined;
 	return label(t, 'tasks:form.title.label', hint).setTextInputComponent(
 		textInput({ id: 'title', value: draft.title, max: LIMITS.title, required: true })
 	);
@@ -120,6 +122,39 @@ function offeredPoles(draft: Draft, poles: readonly Named[]): readonly Named[] {
 	].slice(0, LIMITS.poles);
 }
 
+/*
+ * Un pôle choisi peut avoir quitté la liste depuis l'ouverture précédente. L'envoi ne
+ * dit pas ce que le menu proposait : son identifiant le note, un bit par pôle choisi absent.
+ */
+function poleFieldId(draft: Draft, offered: readonly Named[]): string {
+	const ids = new Set(offered.map(({ id }) => id));
+	const missing = draft.poleIds.reduce(
+		(mask, id, index) => (ids.has(id) ? mask : mask | (1 << index)),
+		0
+	);
+	return missing === 0 ? 'pole' : `pole:${missing.toString(36)}`;
+}
+
+/** Les pôles du champ envoyé : les choisis, et à part ceux qu'il ne proposait pas. */
+function readPoles(
+	interaction: ModalSubmitInteraction,
+	previous: Draft
+): Pick<Draft, 'poleIds' | 'keptPoleIds'> {
+	const id = interaction.fields.fields.findKey((_, key) => /^pole(:|$)/.test(key));
+	const chosen = id === undefined ? undefined : selected(interaction, id);
+	if (id === undefined || chosen === undefined) {
+		return { poleIds: previous.poleIds };
+	}
+	const mask = Number.parseInt(id.split(':')[1] ?? '0', 36);
+	const missing = previous.poleIds.filter((_, index) => mask & (1 << index));
+	return {
+		poleIds: [...chosen],
+		...(missing.length > 0 && {
+			keptPoleIds: [...new Set([...(previous.keptPoleIds ?? []), ...missing])]
+		})
+	};
+}
+
 /** Aucun champ sans pôle à proposer : Discord refuse un menu vide. */
 function poleFields(draft: Draft, poles: readonly Named[], t: Translate): LabelBuilder[] {
 	const offered = offeredPoles(draft, poles);
@@ -134,7 +169,7 @@ function poleFields(draft: Draft, poles: readonly Named[], t: Translate): LabelB
 	);
 	const hint = draft.keptPoleIds?.length ? 'tasks:form.pole.kept' : undefined;
 	const select = new StringSelectMenuBuilder()
-		.setCustomId('pole')
+		.setCustomId(poleFieldId(draft, offered))
 		.setRequired(false)
 		.setMinValues(0)
 		.setMaxValues(options.length)
@@ -197,6 +232,6 @@ export function readForm(interaction: ModalSubmitInteraction, previous: Draft): 
 		assigneeDiscordIds: [...(selected(interaction, 'assignees') ?? previous.assigneeDiscordIds)],
 		dueText: text('due'),
 		...(isPriority(priority) && { priority }),
-		poleIds: [...(selected(interaction, 'pole') ?? previous.poleIds)]
+		...readPoles(interaction, previous)
 	};
 }

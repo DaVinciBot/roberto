@@ -159,7 +159,8 @@ describe('formulaire de modification', () => {
 		const filled = draft({
 			keptAssigneeIds: ['n-zoe'],
 			keptPoleIds: ['disparu'],
-			titleCut: true
+			titleCut: true,
+			original: draft()
 		});
 		const { labels } = read(editForm(KEY, filled, poles(2), t));
 		expect(labels.get('title')?.description).toBe(fr.form.title.cut);
@@ -167,8 +168,19 @@ describe('formulaire de modification', () => {
 		expect(labels.get('pole')?.description).toBe(fr.form.pole.kept);
 	});
 
+	it('ne parle plus de titre coupé une fois le titre réécrit', () => {
+		const filled = draft({ title: 'Nouveau', titleCut: true, original: draft({ title: 'a' }) });
+		const { labels } = read(editForm(KEY, filled, poles(1), t));
+		expect(labels.get('title')?.description).toBeUndefined();
+	});
+
 	it('tient dans les limites de Discord', () => {
-		const filled = draft({ keptAssigneeIds: ['n'], keptPoleIds: ['x'], titleCut: true });
+		const filled = draft({
+			keptAssigneeIds: ['n'],
+			keptPoleIds: ['x'],
+			titleCut: true,
+			original: draft()
+		});
 		for (const modal of [createForm(KEY, filled, t), editForm(KEY, filled, poles(2), t)]) {
 			const form = read(modal);
 			expect(form.title.length).toBeLessThanOrEqual(45);
@@ -230,6 +242,20 @@ describe('lecture du formulaire', () => {
 		});
 		const submitted = submitModal(editForm(KEY, previous, poles(3), t), { pole: ['p1', 'p2'] });
 		expect(readForm(submitted, previous)).toEqual({ ...previous, poleIds: ['p1', 'p2'] });
+	});
+
+	it('met à part un pôle choisi qui a quitté la liste depuis', () => {
+		const previous = draft({ title: 'x', poleIds: ['p0', 'parti', 'p1'], keptPoleIds: ['vieux'] });
+		const submitted = submitModal(editForm(KEY, previous, poles(3), t), { pole: ['p1'] });
+		expect(readForm(submitted, previous)).toMatchObject({
+			poleIds: ['p1'],
+			keptPoleIds: ['vieux', 'parti']
+		});
+	});
+
+	it('refuse dans les tests une saisie qui ne vise aucun champ', () => {
+		const modal = createForm(KEY, draft(), t);
+		expect(() => submitModal(modal, { pole: [] })).toThrow('saisie sans champ : pole');
 	});
 
 	it("garde les pôles quand le champ n'est pas montré", () => {

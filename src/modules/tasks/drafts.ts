@@ -4,10 +4,11 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { DataError } from '../../core/errors.js';
 import type { Accounts } from './accounts.js';
-import { dueDay, parseDueDate } from './domain/dates.js';
+import { dueDay, moveDue, parseDueDate } from './domain/dates.js';
 import type { Day, Priority, Task } from './domain/task.js';
-import type { Named, NewTask } from './store.js';
+import type { Named, NewTask, TaskChanges } from './store.js';
 
 /** Les maximums des formulaires ; 25 est celui de Discord pour un menu. */
 export const LIMITS = { title: 200, description: 2000, assignees: 10, poles: 25 } as const;
@@ -144,9 +145,14 @@ export type Checked =
 			readonly unlinked: string[];
 	  };
 
-/** Une échéance laissée telle quelle reste acceptée, même passée. */
+/** Lit une échéance sans refuser le passé. */
+const anyDay = (text: string): Day | undefined => parseDueDate(text, '0000-01-01');
+
+/** Le jour montré à l'ouverture reste accepté, même passé, quelle que soit son écriture. */
 function dayFrom({ dueText, original }: Draft, today: Day): Day | undefined {
-	return parseDueDate(dueText, dueText === original?.dueText ? '0000-01-01' : today);
+	const day = anyDay(dueText);
+	const unchanged = day !== undefined && day === anyDay(original?.dueText ?? '');
+	return unchanged ? day : parseDueDate(dueText, today);
 }
 
 export function checkDraft(
@@ -187,5 +193,46 @@ export function checkDraft(
 			...(priority !== undefined && { priority }),
 			poleIds: [...new Set([...draft.poleIds, ...(draft.keptPoleIds ?? [])])]
 		}
+	};
+}
+
+const union = (...lists: (readonly string[])[]): Set<string> => new Set(lists.flat());
+
+const sameSet = (one: Set<string>, other: Set<string>): boolean =>
+	one.size === other.size && [...one].every((value) => other.has(value));
+
+/**
+ * Ce qu'une modification vérifiée doit envoyer : seulement ce qui diffère de ce que
+ * le formulaire montrait à l'ouverture. `checked` vient de `checkDraft` sur le même
+ * brouillon, `current` est la tâche relue juste avant d'écrire.
+ */
+export function editChanges(
+	draft: Draft,
+	checked: NewTask,
+	current: Pick<Task, 'due'>
+): TaskChanges {
+	const { original, keptAssigneeIds = [], keptPoleIds = [] } = draft;
+	if (!original) {
+		throw new DataError("brouillon sans valeurs d'origine");
+	}
+	// Les pôles mis à part comptent des deux côtés : en mettre un à part ne change rien.
+	const samePoles = sameSet(
+		union(draft.poleIds, keptPoleIds),
+		union(original.poleIds, keptPoleIds)
+	);
+	const sameAssignees = sameSet(
+		union(draft.assigneeDiscordIds, keptAssigneeIds),
+		union(original.assigneeDiscordIds, keptAssigneeIds)
+	);
+	const { title, assigneeIds, poleIds, due, priority } = checked;
+	return {
+		...(title !== original.title && { title }),
+		...(!sameAssignees && { assigneeIds }),
+		// Comparés en jours : la même date écrite autrement ne change rien.
+		...(due !== anyDay(original.dueText) && {
+			due: due === undefined ? null : moveDue(current.due, due)
+		}),
+		...(draft.priority !== original.priority && { priority: priority ?? null }),
+		...(!samePoles && { poleIds })
 	};
 }
