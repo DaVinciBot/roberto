@@ -88,8 +88,11 @@ async function close(app: State): Promise<void> {
 		app.logger.error('arrêt trop long : sortie forcée');
 		app.exit(1);
 	}, SHUTDOWN_TIMEOUT_MS);
+	// Demandé tout de suite : plus rien ne commence en fond pendant les attentes.
+	const modules = attempt(app, 'modules', () => app.lifecycle.stop());
 	await attempt(app, 'scheduler', () => app.scheduler.stop());
 	await attempt(app, 'interactions', () => app.interactions.drain());
+	await modules;
 	await attempt(app, 'client', () => app.client.destroy());
 	await attempt(app, 'health', async () => {
 		// Fermée avant d'écouter, la sonde écouterait ensuite.

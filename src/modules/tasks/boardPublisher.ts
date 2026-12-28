@@ -29,6 +29,8 @@ export interface LiveBoard {
 	retryAt?: number | undefined;
 	/** Les échecs depuis la dernière réussite : ils espacent les essais. */
 	failures?: number | undefined;
+	/** La prochaine publication est un essai programmé : son échec espace les suivants. */
+	scheduled?: boolean;
 	/** Avant cet instant, rien n'est publié, même après un changement. */
 	holdUntil?: number | undefined;
 	/** Publier même un contenu inchangé : le message a pu être supprimé à la main. */
@@ -181,16 +183,28 @@ function createFailures(
 		logger.info({ poleId, channelId }, 'tâches : salon disparu, tableau retiré');
 	}
 
-	async function failed(poleId: string, board: LiveBoard, error: unknown): Promise<void> {
+	/** Un échec dû à un changement ne compte pas, et ne repousse pas l'essai prévu. */
+	function plan(board: LiveBoard, denied: boolean, scheduled: boolean): void {
+		if (scheduled) {
+			board.failures = (board.failures ?? 0) + 1;
+		}
+		const wait = denied ? LONG_DELAY_MS : backoff((board.failures ?? 0) + 1);
+		const next = now().getTime() + wait;
+		const planned = scheduled ? next : (board.retryAt ?? next);
+		board.retryAt = Math.max(planned, board.holdUntil ?? 0);
+	}
+
+	async function failed(
+		{ poleId, board, scheduled }: { poleId: string; board: LiveBoard; scheduled: boolean },
+		error: unknown
+	): Promise<void> {
 		// L'état du message est incertain : la prochaine publication le réécrit.
 		board.published = undefined;
 		const code = codeOf(error);
 		const denied =
 			code === RESTJSONErrorCodes.MissingAccess || code === RESTJSONErrorCodes.MissingPermissions;
 		// Noté avant tout : le retrait d'un salon disparu peut lui aussi échouer.
-		board.failures = (board.failures ?? 0) + 1;
-		const wait = denied ? LONG_DELAY_MS : backoff(board.failures);
-		board.retryAt = Math.max(now().getTime() + wait, board.holdUntil ?? 0);
+		plan(board, denied, scheduled);
 		if (code === RESTJSONErrorCodes.UnknownChannel) {
 			await drop(poleId, board.channelId);
 			return;
@@ -217,7 +231,12 @@ export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoa
 		render: () => MessagePayload | undefined
 	): Promise<void> {
 		const board = boards.get(poleId);
-		if (!board || (board.holdUntil ?? 0) > now().getTime()) {
+		if (!board) {
+			return;
+		}
+		const scheduled = board.scheduled === true;
+		board.scheduled = false;
+		if ((board.holdUntil ?? 0) > now().getTime()) {
 			return;
 		}
 		try {
@@ -241,7 +260,7 @@ export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoa
 			board.failures = undefined;
 			board.holdUntil = undefined;
 		} catch (error) {
-			await failed(poleId, board, error).catch((failure: unknown) => {
+			await failed({ poleId, board, scheduled }, error).catch((failure: unknown) => {
 				const context = { poleId, err: describeError(failure) };
 				logger.warn(context, 'tâches : échec du tableau non traité');
 			});

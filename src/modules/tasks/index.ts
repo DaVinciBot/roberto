@@ -70,7 +70,12 @@ export type TasksDeps = ModuleDeps & {
 /** Le cache et les comptes, et les tableaux qui les suivent. */
 function createServices(config: TasksConfig, deps: TasksDeps) {
 	const { repository, store, audit, now, logger } = deps;
-	const accounts = createAccounts({ repository: repository.accounts, audit });
+	const accounts = createAccounts({
+		repository: repository.accounts,
+		audit,
+		// Noms et mentions des tableaux changent ; la réponse ne les attend pas.
+		changed: () => void boards.refreshAll()
+	});
 	const cache = createTaskCache({ store, completions: repository.completions, now, logger });
 	const boards = createBoards({
 		...deps,
@@ -150,6 +155,7 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 			await accounts.load();
 			await cache.load();
 			await boards.start(guild);
-		}
+		},
+		stop: () => boards.stop()
 	};
 }

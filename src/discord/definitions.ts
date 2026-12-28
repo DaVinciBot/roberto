@@ -133,6 +133,11 @@ export interface ModuleDefinition {
 	readonly components: readonly ComponentDefinition[];
 	readonly jobs: readonly JobDefinition[];
 	start?(guild: Guild): Promise<void>;
+	/**
+	 * Appelé à l'arrêt : ne commence plus rien en fond, et finit quand ce qui était en
+	 * cours l'est. L'arrêt force la sortie s'il dépasse son délai.
+	 */
+	stop?(): Promise<void>;
 }
 
 function validate(subject: string, definition: Described): void {

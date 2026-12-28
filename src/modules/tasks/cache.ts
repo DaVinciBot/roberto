@@ -28,9 +28,12 @@ export interface TaskCache {
 	readonly updatedAt: Date;
 	/** Le début du dernier `load` réussi. */
 	readonly loadedAt: Date | undefined;
-	/** La dernière lecture a échoué ; pendant un passage, l'état d'avant lui. */
+	/**
+	 * La dernière lecture a échoué. Pendant un passage, un échec n'est montré qu'à sa fin ;
+	 * un retour de Notion l'est aussitôt.
+	 */
 	readonly stale: boolean;
-	/** Plusieurs lectures en un passage : un changement de `stale` n'est annoncé qu'à sa fin. */
+	/** Plusieurs lectures en un passage : un aller-retour de `stale` ne se voit pas. */
 	pass(run: () => Promise<void>): Promise<void>;
 	/** Reçoit les anciens et les nouveaux pôles des tâches changées. */
 	onChange(listener: (poleIds: ReadonlySet<string>) => void): void;

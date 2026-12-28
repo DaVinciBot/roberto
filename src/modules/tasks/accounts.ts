@@ -20,6 +20,8 @@ export interface Accounts {
 interface AccountsDeps {
 	readonly repository: TasksRepository['accounts'];
 	readonly audit: AuditLog;
+	/** Appelé après chaque écriture, même ratée : les noms montrés ont pu changer. */
+	readonly changed?: () => void;
 }
 
 type Entry = Omit<AuditEntry, 'result'>;
@@ -84,7 +86,7 @@ function createLinks(repository: TasksRepository['accounts']) {
 	};
 }
 
-export function createAccounts({ repository, audit }: AccountsDeps): Accounts {
+export function createAccounts({ repository, audit, changed }: AccountsDeps): Accounts {
 	const links = createLinks(repository);
 
 	/** Un échec de la base est audité avant de remonter. */
@@ -110,7 +112,7 @@ export function createAccounts({ repository, audit }: AccountsDeps): Accounts {
 			const entry = { actorId, action: 'account.link', target: discordId, details: { notionId } };
 			const outcome = await attempt(
 				() => entry,
-				() => links.link(account)
+				() => links.link(account).finally(changed)
 			);
 			await record(entry, outcome === 'linked');
 			return outcome;
@@ -121,11 +123,13 @@ export function createAccounts({ repository, audit }: AccountsDeps): Accounts {
 			const removed = await attempt(
 				() => entry,
 				() =>
-					links.unlink(discordId, (notionId) => {
-						if (notionId !== undefined) {
-							entry = { ...entry, details: { notionId } };
-						}
-					})
+					links
+						.unlink(discordId, (notionId) => {
+							if (notionId !== undefined) {
+								entry = { ...entry, details: { notionId } };
+							}
+						})
+						.finally(changed)
 			);
 			await record(entry, removed);
 			return removed;

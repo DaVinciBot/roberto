@@ -280,6 +280,24 @@ export function createBoardsHarness({ tasks = [] }: HarnessOptions = {}) {
 		return fake.respond.mock.calls[0]?.[0] as { name: string; value: string }[];
 	}
 
+	/** Lance `/compte` pour l'auteur, avec le compte Notion donné. */
+	async function compte(subcommand: string, notion = '') {
+		const roles = { cache: new Map([[BUREAU_ROLE_ID, { id: BUREAU_ROLE_ID }]]) };
+		const fake = fakeInteraction({
+			commandName: 'compte',
+			appPermissions: [],
+			options: {
+				getSubcommand: () => subcommand,
+				getUser: () => ({ id: '4000', bot: false }),
+				getMember: () => ({ roles }),
+				getString: () => notion
+			}
+		});
+		await route(fake.interaction);
+		await settle();
+		return fake;
+	}
+
 	const job = async (name: string): Promise<void> => {
 		await module.jobs.find((one) => one.name === name)?.run(clock.now);
 		await settle();
@@ -297,6 +315,7 @@ export function createBoardsHarness({ tasks = [] }: HarnessOptions = {}) {
 		start,
 		run,
 		suggest,
+		compte,
 		job,
 		/** Une minute plus tard, la lecture des changements. */
 		sync: () => {

@@ -483,4 +483,91 @@ describe('tableaux', () => {
 
 		expect(channel.messages.get('5001001')?.embed.description).toContain('Relancer');
 	});
+
+	it("ne compte pas les changements dans l'espacement des essais", async () => {
+		const harness = await setup();
+		const { rename, channel, job, text } = harness;
+		await job('tableaux');
+		for (let index = 0; index < 6; index += 1) {
+			channel.fail(0);
+		}
+
+		for (let index = 1; index <= 5; index += 1) {
+			await rename('a', `Version ${String(index)}`);
+		}
+		const tried = await minutes(harness, 20, () => channel.edit.mock.calls.length);
+
+		expect(tried).toEqual([1, 3]);
+		expect(text()).toContain('Version 5');
+	});
+
+	it('republie dans le même passage après une relecture, même si le temps passe', async () => {
+		const { run, add, repository, channel, job, clock } = await setup();
+		await job('tableaux');
+		const { boards } = repository;
+		const save = boards.save.bind(boards);
+		const list = boards.list.bind(boards);
+		const down = () => Promise.reject(new TransientError('panne'));
+		vi.spyOn(boards, 'save').mockImplementationOnce((board) => save(board).then(down));
+		vi.spyOn(boards, 'list')
+			.mockImplementationOnce(down)
+			.mockImplementationOnce(() => {
+				clock.now = new Date(clock.now.getTime() + 50);
+				return list();
+			});
+		const moved = add('5003');
+		await run('installer', { channel: moved });
+
+		clock.now = new Date(clock.now.getTime() + 60_000);
+		await job('tableaux');
+
+		expect(channel.messages.size).toBe(0);
+		expect(moved.messages.size).toBe(1);
+	});
+
+	it("attend à l'arrêt la publication en cours, sans en commencer d'autre", async () => {
+		const { rename, channel, other, repository, module } = await setup();
+		channel.messages.clear();
+		const gate = channel.hold();
+		await rename('a', 'En cours');
+		await rename('a', 'Trop tard');
+		let stopped = false;
+
+		const stopping = module.stop?.().then(() => {
+			stopped = true;
+		});
+		await rename('b', 'Refusé');
+		expect(stopped).toBe(false);
+		gate.release();
+		await stopping;
+
+		expect(other.edit).not.toHaveBeenCalled();
+		expect(channel.send).toHaveBeenCalledTimes(2);
+		expect(channel.messages.size).toBe(1);
+		await expect(repository.boards.list()).resolves.toContainEqual(
+			expect.objectContaining({ poleId: POLE.id, messageId: '5001002' })
+		);
+	});
+
+	it('suit les comptes associés et retirés, sans retarder la réponse', async () => {
+		const harness = createBoardsHarness({
+			tasks: [task('a', { poleIds: [POLE.id], assigneeIds: ['notion-ada'] })]
+		});
+		harness.store.directory.members.push({ id: 'notion-ada', name: 'Ada' });
+		await harness.start();
+		const channel = harness.add('5001');
+		await harness.run('installer', { channel });
+		const text = () => channel.messages.get('5001001')?.embed.description;
+		const gate = channel.hold();
+
+		const linked = await harness.compte('associer', 'notion-ada');
+		expect(linked.sent).toHaveLength(1);
+		expect(text()).toContain('Ada');
+		gate.release();
+		await settle();
+		expect(text()).toContain('<@4000>');
+
+		await harness.compte('retirer');
+		expect(text()).toContain('Ada');
+	});
 });

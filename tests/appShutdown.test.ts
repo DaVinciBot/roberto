@@ -35,6 +35,33 @@ describe('arrêt', () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it('attend les modules après les interactions, avant de fermer le client', async () => {
+		let finish: () => void = () => undefined;
+		const stop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+		const { app, discord, exit } = setup([module('a', { stop })]);
+		await app.start();
+
+		const stopped = app.stop();
+		await settle();
+		expect(stop).toHaveBeenCalledOnce();
+		expect(discord.destroy).not.toHaveBeenCalled();
+		finish();
+		await stopped;
+
+		expect(discord.destroy).toHaveBeenCalledOnce();
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	});
+
+	it("force la sortie quand un module ne s'arrête pas", async () => {
+		const { app, exit } = setup([module('a', { stop: never })]);
+		await app.start();
+
+		void app.stop();
+		await vi.advanceTimersByTimeAsync(15_000);
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+	});
+
 	it("ne s'arrête qu'une fois malgré un second signal", async () => {
 		const { app, discord, health, exit } = setup();
 		await app.start();

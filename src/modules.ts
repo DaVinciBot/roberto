@@ -68,6 +68,10 @@ export function createModuleLifecycle(modules: readonly ModuleDefinition[], logg
 		async start(module: ModuleDefinition, guild: Guild): Promise<void> {
 			await startInTime(module, guild, logger);
 			available.add(module.name);
+		},
+		/** Arrête aussi un module pas démarré à temps : il peut encore travailler. */
+		async stop(): Promise<void> {
+			await Promise.all(modules.map(async (module) => module.stop?.()));
 		}
 	};
 }
