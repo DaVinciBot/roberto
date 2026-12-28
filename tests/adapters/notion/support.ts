@@ -5,13 +5,13 @@ import { PRIORITIES, STATUSES } from '../../../src/modules/tasks/domain/task.js'
 import { createFakeNotion, POLES_SOURCE, TASKS_SOURCE, TOKEN } from '../../support/fakeNotion.js';
 import { captureLogger } from '../support.js';
 
-export function setup(fetch?: typeof globalThis.fetch) {
+export function setup(fetch?: typeof globalThis.fetch, tasksSourceId = TASKS_SOURCE) {
 	const notion = createFakeNotion();
 	const alert = vi.fn<Alerter['alert']>(() => Promise.resolve());
 	const sleep = vi.fn<(ms: number) => Promise<void>>(() => Promise.resolve());
 	const { logger, entries, output } = captureLogger();
 	const store = createNotionStore(
-		{ notionToken: TOKEN, tasksSourceId: TASKS_SOURCE, polesSourceId: POLES_SOURCE },
+		{ notionToken: TOKEN, tasksSourceId, polesSourceId: POLES_SOURCE },
 		{
 			logger,
 			alerter: { alert },

@@ -4,7 +4,6 @@ import {
 	APIResponseError,
 	Client,
 	ClientErrorCode,
-	InvalidPathParameterError,
 	isHTTPResponseError,
 	RequestTimeoutError
 } from '@notionhq/client';
@@ -26,39 +25,67 @@ export interface NotionDeps {
 	readonly sleep: (ms: number) => Promise<void>;
 }
 
-/** Chaque requête a son signal : le SDK seul rendrait la main sans couper la connexion. */
-function withTimeout(send: typeof fetch): typeof fetch {
-	return (input, init) => {
+/** Aucune réponse lisible : réseau coupé, délai dépassé ou corps tronqué. */
+class Unreachable extends Error {
+	constructor(readonly timedOut: boolean) {
+		super('Notion injoignable');
+	}
+}
+
+/** Le jeton ou ses droits sont refusés : aucune lecture ne passera. */
+export class AccessError extends DataError {}
+
+const isTimeout = (error: unknown): boolean =>
+	error instanceof Error && error.name === 'TimeoutError';
+
+/**
+ * Chaque requête a son signal : le SDK seul rendrait la main sans couper la connexion.
+ * La réponse est lue ici, pour ne pas confondre une panne avec un bogue plus loin.
+ */
+function guarded(send: typeof fetch): typeof fetch {
+	return async (input, init) => {
 		const url = input instanceof Request ? input.url : input.toString();
 		const writes = init?.method === 'PATCH' || url.endsWith('/v1/pages');
-		return send(input, {
-			...init,
-			redirect: 'error',
-			signal: AbortSignal.timeout(writes ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS)
-		});
+		try {
+			const response = await send(input, {
+				...init,
+				redirect: 'error',
+				signal: AbortSignal.timeout(writes ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS)
+			});
+			const body = await response.text();
+			if (response.ok) {
+				// Une réussite illisible laisse le résultat inconnu : c'est une panne.
+				JSON.parse(body);
+			}
+			return new Response(body || null, response);
+		} catch (error) {
+			throw new Unreachable(isTimeout(error));
+		}
 	};
 }
 
-function isTimeout(error: unknown): boolean {
+/** Ce qui vient de Notion ou du réseau ; tout le reste remonte tel quel. */
+function isFailure(error: unknown): boolean {
 	return (
+		error instanceof Unreachable ||
 		RequestTimeoutError.isRequestTimeoutError(error) ||
-		(error instanceof Error && error.name === 'TimeoutError')
+		isHTTPResponseError(error)
 	);
 }
 
 /** Seul le code est repris : le message de Notion peut citer un titre. */
 function translate(error: unknown): TransientError | DataError {
-	if (error instanceof InvalidPathParameterError) {
-		return new DataError('identifiant Notion refusé', error.code);
-	}
 	if (!isHTTPResponseError(error)) {
-		return new TransientError('Notion injoignable', isTimeout(error) ? 'timeout' : undefined);
+		const timedOut = !(error instanceof Unreachable) || error.timedOut;
+		return new TransientError('Notion injoignable', timedOut ? 'timeout' : undefined);
 	}
 	const { status } = error;
 	const code = error.code === ClientErrorCode.ResponseError ? String(status) : error.code;
-	return status === 409 || status === 429 || status >= 500
-		? new TransientError('Notion indisponible', code)
-		: new DataError('requête refusée par Notion', code);
+	if (status === 409 || status === 429 || status >= 500) {
+		return new TransientError('Notion indisponible', code);
+	}
+	const Refusal = status === 401 || status === 403 ? AccessError : DataError;
+	return new Refusal('requête refusée par Notion', code);
 }
 
 /** L'API bloque la connexion : insister n'y change rien. */
@@ -69,7 +96,7 @@ function isBlocked(error: unknown): boolean {
 
 /** Quota, panne du serveur ou réseau : la même requête peut passer plus tard. */
 function canRetry(error: unknown): boolean {
-	if (error instanceof InvalidPathParameterError || isBlocked(error)) {
+	if (isBlocked(error)) {
 		return false;
 	}
 	return !isHTTPResponseError(error) || error.status === 429 || error.status >= 500;
@@ -87,7 +114,7 @@ export function createNotionClient(token: string, deps: NotionDeps) {
 	const client = new Client({
 		auth: token,
 		notionVersion: NOTION_VERSION,
-		fetch: withTimeout(deps.fetch),
+		fetch: guarded(deps.fetch),
 		timeoutMs: WRITE_TIMEOUT_MS,
 		// Les relances se font ici, avec une attente injectée.
 		retry: false,
@@ -100,6 +127,9 @@ export function createNotionClient(token: string, deps: NotionDeps) {
 			try {
 				return await call();
 			} catch (failure) {
+				if (!isFailure(failure)) {
+					throw failure;
+				}
 				const error = translate(failure);
 				if (attempt >= attempts || !canRetry(failure)) {
 					throw error;

@@ -27,13 +27,17 @@ type Sources = Pick<
 >;
 type Deps = NotionDeps & Vocabulary & { alerter: Alerter };
 type Filter = NonNullable<Parameters<NotionClient['client']['dataSources']['query']>[0]['filter']>;
-type ReadTask = ReturnType<typeof createReader>;
+type Reader = ReturnType<typeof createReader>;
 
 /** Les identifiants s'écrivent avec ou sans tirets. */
 const sameId = (one: string, other: string): boolean =>
 	one.replaceAll('-', '').toLowerCase() === other.replaceAll('-', '').toLowerCase();
 
-function createQueries({ client, retried }: NotionClient, sourceId: string, readTask: ReadTask) {
+function createQueries(
+	{ client, retried }: NotionClient,
+	sourceId: string,
+	readListed: Reader['readListed']
+) {
 	async function list(filter: Filter): Promise<Task[]> {
 		const pages = await collect((cursor) =>
 			retried('dataSources.query', () =>
@@ -49,7 +53,7 @@ function createQueries({ client, retried }: NotionClient, sourceId: string, read
 		);
 		const tasks: Task[] = [];
 		for (const page of pages.filter(isFullPage)) {
-			const task = await readTask(page);
+			const task = await readListed(page);
 			if (task) {
 				tasks.push(task);
 			}
@@ -111,8 +115,8 @@ function createDescriptions({ client, retried }: NotionClient) {
 export function createNotionStore(config: Sources, deps: Deps): TaskStore {
 	const notion = createNotionClient(config.notionToken, deps);
 	const { client } = notion;
-	const readTask = createReader(notion, deps);
-	const { list, find } = createQueries(notion, config.tasksSourceId, readTask);
+	const { readTask, readListed } = createReader(notion, deps);
+	const { list, find } = createQueries(notion, config.tasksSourceId, readListed);
 
 	/** Après une écriture, une page illisible est une erreur, pas une absence. */
 	async function written(page: object): Promise<Task> {

@@ -5,7 +5,7 @@ import type { Alerter } from '../../core/alerter.js';
 import { DataError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
 import type { Task } from '../../modules/tasks/domain/task.js';
-import type { NotionClient } from './client.js';
+import { AccessError, type NotionClient } from './client.js';
 import { FIELDS, toTask, type Properties, type Vocabulary } from './mapping.js';
 
 /** Au-delà, une réponse de page omet des personnes, sans le dire. */
@@ -95,15 +95,30 @@ export function createReader(
 		return { ...page, properties };
 	}
 
-	/** La tâche, ou rien et une alerte : une page illisible ne doit pas cacher les autres. */
-	return async function readTask(page: PageObjectResponse): Promise<Task | undefined> {
+	/** Une alerte par page écartée, sans rien de son contenu. */
+	async function skip(pageId: string, reason: string | undefined): Promise<undefined> {
+		deps.logger.warn({ pageId, reason }, 'page Notion écartée');
+		const error = new DataError('page Notion illisible', reason);
+		await deps.alerter.alert({ source: 'notion', error, reference: pageId });
+	}
+
+	/** La tâche, ou rien et une alerte si la page ne se comprend pas. */
+	async function readTask(page: PageObjectResponse): Promise<Task | undefined> {
 		const task = toTask(await complete(page), deps);
-		if (!('unreadable' in task)) {
-			return task;
+		return 'unreadable' in task ? skip(page.id, task.unreadable) : task;
+	}
+
+	/** Dans une liste, une page refusée par Notion ne doit pas cacher les autres. */
+	async function readListed(page: PageObjectResponse): Promise<Task | undefined> {
+		try {
+			return await readTask(page);
+		} catch (error) {
+			if (error instanceof DataError && !(error instanceof AccessError)) {
+				return skip(page.id, error.code);
+			}
+			throw error;
 		}
-		deps.logger.warn({ pageId: page.id, reason: task.unreadable }, 'page Notion écartée');
-		const error = new DataError('page Notion illisible', task.unreadable);
-		await deps.alerter.alert({ source: 'notion', error, reference: page.id });
-		return undefined;
-	};
+	}
+
+	return { readTask, readListed };
 }

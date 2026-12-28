@@ -9,11 +9,13 @@ const task = { title: 'Nouvelle', assigneeIds: [], poleIds: [] };
 describe('create', () => {
 	it('crée la page avec ses champs et rend la tâche', async () => {
 		const { notion, store } = setup();
+		notion.state.users = [{ id: fakeId(1), type: 'person', name: 'Alice' }];
+		const pole = notion.addPole('Pôle');
 
 		const created = await store.create({
 			title: 'Nouvelle',
 			assigneeIds: [fakeId(1)],
-			poleIds: [fakeId(2)],
+			poleIds: [pole.id],
 			due: '2026-12-31',
 			priority: 'Basse'
 		});
@@ -22,7 +24,7 @@ describe('create', () => {
 			title: 'Nouvelle',
 			status: 'Pas commencée',
 			assigneeIds: [fakeId(1)],
-			poleIds: [fakeId(2)],
+			poleIds: [pole.id],
 			due: { start: '2026-12-31' },
 			priority: 'Basse'
 		});
@@ -96,6 +98,32 @@ describe('update', () => {
 			status: 'Terminée'
 		});
 		expect(notion.requests).toHaveLength(3);
+	});
+});
+
+describe('faux Notion : écritures refusées', () => {
+	it.each([
+		['une échéance non ISO', { due: { start: '31/12/2026' } }],
+		['une fin non ISO', { due: { start: '2026-12-31', end: 'demain' } }],
+		['un pôle inconnu', { poleIds: [fakeId(999)] }],
+		['une personne inconnue', { assigneeIds: [fakeId(999)] }]
+	])('refuse %s', async (_, changes) => {
+		const { notion, store } = setup();
+		const page = notion.addTask();
+
+		await expect(store.update(page.id, changes)).rejects.toMatchObject({
+			code: 'validation_error'
+		});
+	});
+
+	it('refuse une clé de date inconnue', async () => {
+		const { notion, store } = setup();
+		const page = notion.addTask();
+		const due = { start: '2026-12-31', fin: '2027-01-01' };
+
+		await expect(store.update(page.id, { due })).rejects.toMatchObject({
+			code: 'validation_error'
+		});
 	});
 });
 

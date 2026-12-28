@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DataError } from '../../../src/core/errors.js';
-import { fakeId, POLES_SOURCE } from '../../support/fakeNotion.js';
+import { createFakeNotion, fakeId, POLES_SOURCE, TASKS_SOURCE } from '../../support/fakeNotion.js';
 import { setup } from './support.js';
 
 const FIELDS = [
@@ -159,12 +159,94 @@ describe('pages illisibles', () => {
 	});
 });
 
+/** Un faux Notion dont la lecture d'un champ tronqué échoue pour une page. */
+function refusingProperties(status: number, code: string) {
+	const notion = createFakeNotion();
+	const bad = notion.addTask({ Nom: 'Titre secret', 'Sub-tasks': many(30, 100) });
+	notion.addTask({ Nom: 'Lisible', 'Sub-tasks': many(30, 200) });
+	const fetch: typeof globalThis.fetch = (input, init) => {
+		const url = input instanceof Request ? input.url : input.toString();
+		if (url.includes(`pages/${bad.id}/properties/`)) {
+			notion.fail({ status, code });
+		}
+		return notion.fetch(input, init);
+	};
+	return { ...setup(fetch), bad };
+}
+
+describe('champ tronqué illisible', () => {
+	it('écarte la page de la liste avec une alerte, les autres sont lues', async () => {
+		const { store, alert, bad, output } = refusingProperties(404, 'object_not_found');
+
+		const tasks = await store.listAll();
+
+		expect(tasks.map((task) => task.title)).toEqual(['Lisible']);
+		expect(alert).toHaveBeenCalledExactlyOnceWith({
+			source: 'notion',
+			error: expect.objectContaining({ name: 'DataError', code: 'object_not_found' }),
+			reference: bad.id
+		});
+		expect(output()).not.toContain('Titre secret');
+	});
+
+	it.each([
+		[401, 'unauthorized', 'DataError'],
+		[403, 'restricted_resource', 'DataError'],
+		[503, 'service_unavailable', 'TransientError']
+	])('fait échouer la liste sur un %i', async (status, code, name) => {
+		const { store, alert } = refusingProperties(status, code);
+
+		await expect(store.listAll()).rejects.toMatchObject({ name, code });
+		expect(alert).not.toHaveBeenCalled();
+	});
+
+	it('ne fait pas passer la tâche pour absente dans get', async () => {
+		const { store, bad } = refusingProperties(404, 'object_not_found');
+
+		await expect(store.get(bad.id)).rejects.toBeInstanceOf(DataError);
+	});
+});
+
+describe('échéance avec fuseau', () => {
+	const due = (start: string, time_zone: string) => ({ Deadline: { start, time_zone } });
+
+	it.each([
+		['une heure de Paris', '2026-12-28T14:00:00.000', 'Europe/Paris'],
+		['un jour seul', '2026-12-28', 'America/New_York'],
+		['une heure avec décalage', '2026-12-28T14:00:00.000-05:00', 'America/New_York']
+	])('lit %s', async (_, start, zone) => {
+		const { notion, store } = setup();
+		notion.addTask(due(start, zone));
+
+		await expect(store.listAll()).resolves.toMatchObject([{ due: { start } }]);
+	});
+
+	it("écarte une heure sans décalage d'un autre fuseau, avec une alerte", async () => {
+		const { notion, store, alert } = setup();
+		notion.addTask(due('2026-12-28T14:00:00.000', 'America/New_York'));
+
+		await expect(store.listAll()).resolves.toEqual([]);
+		expect(alert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				error: expect.objectContaining({ code: 'unsupported_time_zone' })
+			})
+		);
+	});
+});
+
 describe('get', () => {
 	it('rend la tâche, identifiant avec ou sans tirets', async () => {
 		const { notion, store } = setup();
 		const page = notion.addTask({ Nom: 'Une' });
 
 		await expect(store.get(page.id)).resolves.toMatchObject({ id: page.id, title: 'Une' });
+	});
+
+	it('reconnaît la base donnée sans tirets', async () => {
+		const { notion, store } = setup(undefined, TASKS_SOURCE.replaceAll('-', ''));
+		const page = notion.addTask();
+
+		await expect(store.get(page.id)).resolves.toMatchObject({ id: page.id });
 	});
 
 	it.each([

@@ -129,8 +129,31 @@ function ids(items: unknown): string[] {
 	});
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+function checkDate(value: unknown): Value {
+	if (value === null) {
+		return null;
+	}
+	const date = value as { start: string; end?: string | null; time_zone?: string | null };
+	only(date, ['start', 'end', 'time_zone']);
+	check(ISO_DATE.test(date.start));
+	check(date.end === undefined || date.end === null || ISO_DATE.test(date.end));
+	return date;
+}
+
+/** Les personnes et les pages citées doivent exister. */
+function checkTargets(state: NotionState, type: string, targets: string[]): string[] {
+	const exists = (id: string) =>
+		type === 'relation'
+			? state.pages.has(id)
+			: state.users.some((user) => user.id === id && user.type === 'person');
+	check(targets.every(exists));
+	return targets;
+}
+
 /** La valeur écrite, ramenée à sa forme en mémoire. */
-function written(property: SchemaProperty, input: Input): Value {
+function written(state: NotionState, property: SchemaProperty, input: Input): Value {
 	const { type } = property;
 	check(type !== 'multi_select');
 	only(input, [type]);
@@ -140,9 +163,9 @@ function written(property: SchemaProperty, input: Input): Value {
 			return checkText(value);
 		case 'people':
 		case 'relation':
-			return ids(value);
+			return checkTargets(state, type, ids(value));
 		case 'date':
-			return value as Value;
+			return checkDate(value);
 		default: {
 			if (value === null && type === 'select') {
 				return null;
@@ -158,7 +181,7 @@ function writeValues(state: NotionState, page: FakePage, properties: unknown): v
 	const entries = Object.entries(properties as Record<string, Input>).map(([name, input]) => {
 		const property = state.schema[name];
 		check(property);
-		return [name, written(property, input)] as const;
+		return [name, written(state, property, input)] as const;
 	});
 	page.values = { ...page.values, ...Object.fromEntries(entries) };
 	page.lastEdited = state.now().toISOString();

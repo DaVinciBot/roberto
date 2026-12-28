@@ -29,6 +29,10 @@ export const FIELD_TYPES: Readonly<Record<string, string>> = {
 	[FIELDS.blockedBy]: 'relation'
 };
 
+/** Le métier lit une heure sans décalage comme une heure de Paris. */
+const TIME_ZONE = 'Europe/Paris';
+/** Une date-heure sans `Z` ni décalage. */
+const WALL_TIME = /T[\d:.]+$/;
 /** Limite de Notion par morceau de texte. */
 const TEXT_LIMIT = 2_000;
 
@@ -43,7 +47,8 @@ type PropertyOf<T extends Property['type']> = Extract<Property, { type: T }>;
 
 /** Pourquoi une page ne se lit pas : un code, jamais son contenu. */
 export interface Unreadable {
-	readonly unreadable: 'unknown_status' | 'unknown_priority' | 'unexpected_property';
+	readonly unreadable:
+		'unknown_status' | 'unknown_priority' | 'unexpected_property' | 'unsupported_time_zone';
 }
 
 class UnreadablePage extends Error {
@@ -84,6 +89,11 @@ function readDue(properties: Properties): Due | undefined {
 	const { date } = property(properties, FIELDS.due, 'date');
 	if (!date) {
 		return undefined;
+	}
+	const { time_zone: zone, start, end } = date;
+	const elsewhere = zone !== null && zone !== TIME_ZONE;
+	if (elsewhere && [start, end].some((value) => value !== null && WALL_TIME.test(value))) {
+		throw new UnreadablePage('unsupported_time_zone');
 	}
 	return date.end === null ? { start: date.start } : { start: date.start, end: date.end };
 }

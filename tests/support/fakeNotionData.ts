@@ -17,7 +17,8 @@ export interface SchemaProperty {
 	options?: string[];
 }
 
-export type Value = string | string[] | { start: string; end?: string | null } | null;
+export type Value =
+	string | string[] | { start: string; end?: string | null; time_zone?: string | null } | null;
 
 export interface FakePage {
 	id: string;
@@ -82,7 +83,11 @@ export function propertyValue(property: SchemaProperty, value: Value | undefined
 		}
 		case 'date': {
 			const date = typeof value === 'object' && value && !Array.isArray(value) ? value : null;
-			const full = date && { start: date.start, end: date.end ?? null, time_zone: null };
+			const full = date && {
+				start: date.start,
+				end: date.end ?? null,
+				time_zone: date.time_zone ?? null
+			};
 			return { id, type, date: full };
 		}
 		case 'multi_select':
