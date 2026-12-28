@@ -1,0 +1,37 @@
+/* La relecture de Notion : les changements chaque minute, tout une fois par jour. */
+
+import { defineJob, type JobDefinition } from '../../../discord/definitions.js';
+import type { TaskCache } from '../cache.js';
+import { dayOf, hourOf } from '../domain/dates.js';
+import type { Day } from '../domain/task.js';
+
+/** Heure de Paris à partir de laquelle la relecture complète du jour est due. */
+const FULL_LOAD_HOUR = 4;
+
+export function createSyncJob({ cache }: { readonly cache: TaskCache }): {
+	job: JobDefinition;
+	/** Le jour du dernier chargement complet réussi : le ménage attend celui du jour. */
+	lastFullLoadDay: () => Day | undefined;
+} {
+	const lastFullLoadDay = (): Day | undefined => cache.loadedAt && dayOf(cache.loadedAt);
+
+	/** Après 4 h, tant qu'aucun chargement n'a réussi depuis 4 h ce jour-là. */
+	function fullLoadDue(now: Date): boolean {
+		const { loadedAt } = cache;
+		const doneToday =
+			loadedAt !== undefined &&
+			dayOf(loadedAt) === dayOf(now) &&
+			hourOf(loadedAt) >= FULL_LOAD_HOUR;
+		return hourOf(now) >= FULL_LOAD_HOUR && !doneToday;
+	}
+
+	const job = defineJob({
+		name: 'sync',
+		description: 'Relit les tâches dans Notion chaque minute, et en entier après 4 h.',
+		everyMs: 60_000,
+		botPermissions: {},
+		intents: {},
+		run: (now) => (fullLoadDue(now) ? cache.load() : cache.refresh(now))
+	});
+	return { job, lastFullLoadDay };
+}

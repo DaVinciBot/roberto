@@ -1,0 +1,43 @@
+/* Le cache et les actions des tâches, branchés sur des doubles en mémoire. */
+
+import { vi } from 'vitest';
+import type { AuditEntry, AuditLog } from '../../src/core/audit.js';
+import type { Logger } from '../../src/core/logger.js';
+import { createTaskCache } from '../../src/modules/tasks/cache.js';
+import type { Task } from '../../src/modules/tasks/domain/task.js';
+import { createTaskService } from '../../src/modules/tasks/service.js';
+import { createMemoryRepository } from './memoryRepository.js';
+import { createMemoryStore } from './memoryStore.js';
+
+export function createTasksHarness(initial: readonly Task[] = []) {
+	const clock = { now: new Date('2026-12-28T12:00:00Z') };
+	const now = () => clock.now;
+	const store = createMemoryStore(now, initial);
+	const repository = createMemoryRepository();
+	const completions = {
+		...repository.completions,
+		seen: vi.fn(repository.completions.seen),
+		forget: vi.fn(repository.completions.forget)
+	};
+	const warn = vi.fn();
+	const logger = { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } as unknown as Logger;
+	const entries: AuditEntry[] = [];
+	const audit: AuditLog = {
+		record: (entry) => {
+			entries.push(entry);
+			return Promise.resolve();
+		}
+	};
+	const cache = createTaskCache({ store, completions, now, logger });
+	const service = createTaskService({ store, cache, audit, logger });
+	const changes: string[][] = [];
+	cache.onChange((poleIds) => {
+		changes.push([...poleIds].sort());
+	});
+	/** Avance l'horloge. */
+	const wait = (minutes: number): Date => {
+		clock.now = new Date(clock.now.getTime() + minutes * 60_000);
+		return clock.now;
+	};
+	return { clock, wait, store, completions, warn, entries, audit, cache, service, changes };
+}

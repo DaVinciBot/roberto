@@ -1,0 +1,227 @@
+/*
+ * Les tâches non archivées, en mémoire. Les lectures passent une à une ; une tâche écrite
+ * ou retirée pendant une lecture garde son état, plus récent que la réponse.
+ */
+
+import { DataError, describeError, TransientError } from '../../core/errors.js';
+import { createCompletionLog, type CompletionDeps } from './completionLog.js';
+import { sameTask } from './domain/changes.js';
+import type { Task } from './domain/task.js';
+import { createListeners } from './listeners.js';
+import type { Named, TaskStore } from './store.js';
+
+/** Notion arrondit les dates à la minute : la lecture suivante recouvre la précédente. */
+const OVERLAP_MS = 120_000;
+
+export interface TaskCache {
+	/** Relit tout. Seul le premier chargement rejette quand Notion est en panne. */
+	load(): Promise<void>;
+	/** Relit les changements ; les pages à la corbeille restent jusqu'au prochain `load`. */
+	refresh(now: Date): Promise<void>;
+	all(): readonly Task[];
+	get(id: string): Task | undefined;
+	put(task: Task): void;
+	remove(id: string): void;
+	poles(): readonly Named[];
+	members(): readonly Named[];
+	/** Le début de la dernière lecture réussie. */
+	readonly updatedAt: Date;
+	/** Le début du dernier `load` réussi. */
+	readonly loadedAt: Date | undefined;
+	/** La dernière lecture a échoué. */
+	readonly stale: boolean;
+	/** Reçoit les anciens et les nouveaux pôles des tâches changées. */
+	onChange(listener: (poleIds: ReadonlySet<string>) => void): void;
+}
+
+type CacheDeps = CompletionDeps & { readonly store: TaskStore };
+
+/** Applique une lecture réussie et note les pôles touchés. */
+type Commit = (changed: Set<string>) => void;
+
+function createEntries(deps: CacheDeps) {
+	const tasks = new Map<string, Task>();
+	const completions = createCompletionLog(deps);
+	const listeners = createListeners<[ReadonlySet<string>]>(
+		deps.logger,
+		'tâches : abonné aux changements en échec'
+	);
+
+	/** Sans `task`, ou archivée, elle sort du cache. */
+	function apply(id: string, task: Task | undefined, changed: Set<string>): void {
+		const next = task?.status === 'Archivée' ? undefined : task;
+		const previous = tasks.get(id);
+		if (previous && next ? sameTask(previous, next) : previous === next) {
+			return;
+		}
+		if (next) {
+			tasks.set(id, next);
+		} else {
+			tasks.delete(id);
+		}
+		for (const poleId of [...(previous?.poleIds ?? []), ...(next?.poleIds ?? [])]) {
+			changed.add(poleId);
+		}
+		completions.track(id, previous?.status, next?.status);
+	}
+
+	function notify(changed: ReadonlySet<string>): void {
+		if (changed.size > 0) {
+			listeners.emit(changed);
+		}
+	}
+
+	return { tasks, completions, listeners, apply, notify };
+}
+
+interface Snapshot {
+	poles: readonly Named[];
+	members: readonly Named[];
+	updatedAt: Date;
+	loadedAt: Date | undefined;
+	stale: boolean;
+}
+
+type Entries = ReturnType<typeof createEntries>;
+
+interface ReadContext {
+	readonly deps: CacheDeps;
+	readonly entries: Entries;
+	readonly snapshot: Snapshot;
+	/** Les tâches écrites depuis le départ de la lecture en cours. */
+	readonly written: Set<string>;
+}
+
+function createFetches({ deps: { store }, entries, snapshot, written }: ReadContext) {
+	const { tasks, apply } = entries;
+
+	async function fetchAll(startedAt: Date): Promise<Commit> {
+		const reads = [store.listAll(), store.listPoles(), store.listMembers()] as const;
+		// Aucune lecture ne doit survivre à la suivante, même après un échec.
+		await Promise.allSettled(reads);
+		const [list, poles, members] = await Promise.all(reads);
+		return (changed) => {
+			const read = new Map(list.map((task) => [task.id, task]));
+			for (const id of new Set([...tasks.keys(), ...read.keys()])) {
+				if (!written.has(id)) {
+					apply(id, read.get(id), changed);
+				}
+			}
+			Object.assign(snapshot, { poles, members, loadedAt: startedAt });
+		};
+	}
+
+	async function fetchChanged(): Promise<Commit> {
+		const since = new Date(snapshot.updatedAt.getTime() - OVERLAP_MS);
+		const list = await store.listChangedSince(since);
+		return (changed) => {
+			for (const task of list.filter(({ id }) => !written.has(id))) {
+				apply(task.id, task, changed);
+			}
+		};
+	}
+
+	return { fetchAll, fetchChanged };
+}
+
+function createReads(context: ReadContext) {
+	const { deps, entries, snapshot, written } = context;
+	const { fetchAll, fetchChanged } = createFetches(context);
+	let queue = Promise.resolve();
+
+	/** Les erreurs de Notion sont gardées pour soi, sauf au premier chargement. */
+	function failed(error: unknown, mayReject: boolean): void {
+		const wasStale = snapshot.stale;
+		snapshot.stale = true;
+		if (mayReject || !(error instanceof TransientError || error instanceof DataError)) {
+			throw error;
+		}
+		if (!wasStale) {
+			deps.logger.warn({ err: describeError(error) }, 'tâches : lecture de Notion en échec');
+		}
+	}
+
+	async function read(
+		startedAt: Date,
+		fetch: () => Promise<Commit>,
+		mayReject: boolean
+	): Promise<void> {
+		written.clear();
+		entries.completions.flush();
+		let commit: Commit;
+		try {
+			commit = await fetch();
+		} catch (error) {
+			failed(error, mayReject);
+			return;
+		}
+		const changed = new Set<string>();
+		commit(changed);
+		snapshot.updatedAt = startedAt;
+		snapshot.stale = false;
+		entries.notify(changed);
+	}
+
+	function inTurn(run: () => Promise<void>): Promise<void> {
+		const result = queue.then(run);
+		queue = result.catch(() => undefined);
+		return result;
+	}
+
+	return {
+		load: (): Promise<void> =>
+			inTurn(() => {
+				const startedAt = deps.now();
+				return read(startedAt, () => fetchAll(startedAt), snapshot.loadedAt === undefined);
+			}),
+		// Sans chargement réussi, il n'y a rien à compléter : tout est relu.
+		refresh: (now: Date): Promise<void> =>
+			inTurn(() => read(now, snapshot.loadedAt ? fetchChanged : () => fetchAll(now), false))
+	};
+}
+
+export function createTaskCache(deps: CacheDeps): TaskCache {
+	const entries = createEntries(deps);
+	const { tasks, listeners, apply, notify } = entries;
+	const snapshot: Snapshot = {
+		poles: [],
+		members: [],
+		updatedAt: new Date(0),
+		loadedAt: undefined,
+		stale: false
+	};
+	const written = new Set<string>();
+	const { load, refresh } = createReads({ deps, entries, snapshot, written });
+
+	function write(id: string, task: Task | undefined): void {
+		written.add(id);
+		const changed = new Set<string>();
+		apply(id, task, changed);
+		notify(changed);
+	}
+
+	return {
+		load,
+		refresh,
+		all: () => [...tasks.values()],
+		get: (id) => tasks.get(id),
+		put: (task) => {
+			write(task.id, task);
+		},
+		remove: (id) => {
+			write(id, undefined);
+		},
+		poles: () => snapshot.poles,
+		members: () => snapshot.members,
+		get updatedAt() {
+			return snapshot.updatedAt;
+		},
+		get loadedAt() {
+			return snapshot.loadedAt;
+		},
+		get stale() {
+			return snapshot.stale;
+		},
+		onChange: listeners.add
+	};
+}

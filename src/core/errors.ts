@@ -30,8 +30,8 @@ const TRANSIENT_STATUSES = new Set([0, 408, 429]);
 export function toStoreError(error: { code?: string }, status: number): TransientError | DataError {
 	const code = error.code === '' ? undefined : error.code;
 	return TRANSIENT_STATUSES.has(status) || status >= 500
-		? new TransientError('Supabase indisponible', code)
-		: new DataError('requête refusée par Supabase', code);
+		? new TransientError('base indisponible', code)
+		: new DataError('requête refusée par la base', code);
 }
 
 /** Configuration invalide : le bot s'arrête au démarrage. */
