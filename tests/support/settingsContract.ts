@@ -59,6 +59,16 @@ export function settingsContract(create: CreateRepository): void {
 			expect(await dmFailures.claimNotice('101')).toBe(true);
 		});
 
+		it("garde les réglages du membre quand l'effacement réarme la notification", async () => {
+			const { dmFailures, settings } = await create();
+			await settings.saveMember('101', { hour: 7 });
+			await dmFailures.claimNotice('101');
+
+			await dmFailures.clear('101');
+
+			expect(await settings.member('101')).toStrictEqual({ hour: 7 });
+		});
+
 		it("ne l'accorde qu'à un seul de deux appels simultanés", async () => {
 			const { dmFailures } = await create();
 

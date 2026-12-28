@@ -55,6 +55,34 @@ describe('createSupabase', () => {
 		expect(done).toHaveBeenCalledWith(expect.objectContaining({ status: 0 }));
 	});
 
+	it('abandonne une lecture au bout de 5 secondes, sans la rejouer', async () => {
+		const { fetch } = recordingFetch(hanging);
+		vi.stubGlobal('fetch', fetch);
+		useFakeTimeouts();
+		const done = vi.fn();
+
+		void createSupabase(SUPABASE).from('alerts').select('source').then(done);
+		await vi.advanceTimersByTimeAsync(5000);
+
+		expect(done).toHaveBeenCalledWith(expect.objectContaining({ status: 0 }));
+		expect(fetch).toHaveBeenCalledOnce();
+	});
+
+	it("n'obéit pas à un Retry-After : l'échec est rendu aussitôt", async () => {
+		const { fetch } = recordingFetch(
+			() => new Response(null, { status: 503, headers: { 'retry-after': '3600' } })
+		);
+		vi.stubGlobal('fetch', fetch);
+		useFakeTimeouts();
+		const done = vi.fn();
+
+		void createSupabase(SUPABASE).from('alerts').select('source').then(done);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(done).toHaveBeenCalledWith(expect.objectContaining({ status: 503 }));
+		expect(fetch).toHaveBeenCalledOnce();
+	});
+
 	it("garde aussi le signal de l'appelant", async () => {
 		vi.stubGlobal('fetch', recordingFetch(hanging).fetch);
 		useFakeTimeouts();

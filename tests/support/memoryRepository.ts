@@ -33,7 +33,11 @@ function memoryAccounts(state: State): TasksRepository['accounts'] {
 			accounts.set(discordId, { notionId, leftOn: null });
 			return Promise.resolve('linked');
 		},
-		unlink: (discordId) => Promise.resolve(accounts.delete(discordId)),
+		unlink(discordId) {
+			members.delete(discordId);
+			noticed.delete(discordId);
+			return Promise.resolve(accounts.delete(discordId));
+		},
 		markLeft(discordId, day) {
 			const account = accounts.get(discordId);
 			if (account && (day === null || account.leftOn === null)) {

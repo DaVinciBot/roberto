@@ -63,7 +63,8 @@ seules les alertes ne sont pas enregistrées en base (`alerte non transmise`, de
 
 Les essais du dépôt des tâches sur la base locale sont ignorés sans `SUPABASE_TEST_URL` (adresse de l'API locale) et
 `SUPABASE_TEST_KEY` (sa clé secrète), à définir dans le terminal avant `pnpm test`. **Ils effacent les tables des
-tâches**, et refusent toute adresse qui n'est pas locale.
+tâches**, et refusent toute adresse qui n'est pas locale. Lance-les quand `src/modules/tasks/data/` ou la migration
+change : eux seuls montrent que la base se comporte comme son double en mémoire.
 
 ## 5. Lancer et arrêter
 

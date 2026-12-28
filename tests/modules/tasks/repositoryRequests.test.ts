@@ -176,11 +176,51 @@ describe('pagination', () => {
 	});
 });
 
+describe.each([
+	['accounts.list', 'discord_id', (r: TasksRepository) => r.accounts.list()],
+	['boards.list', 'pole_id', (r: TasksRepository) => r.boards.list()],
+	[
+		'completions.dueBefore',
+		'page_id',
+		(r: TasksRepository) => r.completions.dueBefore('2026-01-01')
+	]
+])('%s', (_, key, list) => {
+	it('lit la page suivante après la dernière clé', async () => {
+		const { repository, requests } = setup(rows({ [key]: 'a' }), rows({ [key]: 'b' }), rows());
+
+		await expect(list(repository)).resolves.toHaveLength(2);
+
+		expect(requests.map(({ url }) => url.searchParams.get(key))).toStrictEqual([
+			null,
+			'gt.a',
+			'gt.b'
+		]);
+	});
+});
+
+describe('dissociation', () => {
+	it('efface les réglages avant le compte, que seul le résultat regarde', async () => {
+		const { repository, sent } = setup(rows({ discord_id: '1' }), rows());
+
+		await expect(repository.accounts.unlink('1')).resolves.toBe(false);
+
+		expect(sent()).toStrictEqual(['DELETE member_settings', 'DELETE notion_accounts']);
+	});
+
+	it('garde le compte si les réglages ne sont pas effacés', async () => {
+		const { repository, sent } = setup(refusal(500, 'XX000'));
+
+		await expect(repository.accounts.unlink('1')).rejects.toBeInstanceOf(TransientError);
+
+		expect(sent()).toStrictEqual(['DELETE member_settings']);
+	});
+});
+
 describe('purge des partis', () => {
 	const gone = rows({ discord_id: '1' }, { discord_id: '2' });
 
 	it('efface le compte en dernier', async () => {
-		const { repository, sent } = setup(gone, rows(), rows(), rows(), gone);
+		const { repository, requests, sent } = setup(gone, rows(), rows(), rows(), gone);
 
 		await expect(repository.accounts.purgeLeftBefore('2026-01-01')).resolves.toBe(2);
 
@@ -191,6 +231,8 @@ describe('purge des partis', () => {
 			'DELETE member_settings',
 			'DELETE notion_accounts'
 		]);
+		// Un retour arrivé entre-temps garde son compte.
+		expect(requests.at(-1)?.url.searchParams.get('left_on')).toBe('lt.2026-01-01');
 	});
 
 	it('garde le compte si un effacement échoue, pour que le passage suivant finisse', async () => {

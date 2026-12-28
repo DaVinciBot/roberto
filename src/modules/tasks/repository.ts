@@ -25,6 +25,7 @@ export interface TasksRepository {
 		list(): Promise<Account[]>;
 		/** N'écrase rien : un compte de chaque côté au plus. */
 		link(account: Account): Promise<'linked' | 'alreadyLinked'>;
+		/** Efface aussi les réglages personnels ; dit si un compte était associé. */
 		unlink(discordId: string): Promise<boolean>;
 		/** Garde la première date de départ notée ; `null` l'efface. */
 		markLeft(discordId: string, day: Day | null): Promise<void>;

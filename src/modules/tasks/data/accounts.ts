@@ -79,6 +79,15 @@ export function createAccounts(client: RobertoClient): TasksRepository['accounts
 			return 'linked';
 		},
 		async unlink(discordId) {
+			// Les réglages vivent autant que le compte, effacé en dernier : un appel
+			// interrompu se termine en le répétant.
+			rowsOf(
+				await client
+					.from('member_settings')
+					.delete()
+					.eq('discord_id', discordId)
+					.select('discord_id')
+			);
 			const removed = await client
 				.from('notion_accounts')
 				.delete()

@@ -44,6 +44,36 @@ function accountsContract(create: CreateRepository): void {
 			expect(await accounts.list()).toHaveLength(1);
 		});
 
+		it("n'en accepte qu'une de deux associations simultanées d'un même membre", async () => {
+			const { accounts } = await create();
+
+			const results = await Promise.all([
+				accounts.link(ada),
+				accounts.link({ ...ada, notionId: bob.notionId })
+			]);
+
+			expect(results.toSorted()).toStrictEqual(['alreadyLinked', 'linked']);
+			expect(await accounts.list()).toHaveLength(1);
+		});
+
+		it('efface en dissociant les réglages du membre, pas ses rappels envoyés', async () => {
+			const { accounts, settings, reminders, dmFailures } = await create();
+			for (const account of [ada, bob]) {
+				await accounts.link(account);
+				await settings.saveMember(account.discordId, { hour: 7 });
+				await reminders.record(account.discordId, '2026-01-01', 'dm', 'sent');
+				await dmFailures.claimNotice(account.discordId);
+			}
+
+			expect(await accounts.unlink(ada.discordId)).toBe(true);
+
+			expect(await settings.member(ada.discordId)).toBeUndefined();
+			expect(await dmFailures.claimNotice(ada.discordId)).toBe(true);
+			expect(await reminders.wasSent(ada.discordId, '2026-01-01', 'dm')).toBe(true);
+			expect(await settings.member(bob.discordId)).toStrictEqual({ hour: 7 });
+			expect(await dmFailures.claimNotice(bob.discordId)).toBe(false);
+		});
+
 		it('garde dans la liste un compte marqué parti', async () => {
 			const { accounts } = await create();
 			await accounts.link(ada);
@@ -136,6 +166,15 @@ function remindersContract(create: CreateRepository): void {
 			expect(await sent()).toBe(true);
 		});
 
+		it('ne tient plus pour envoyé un rappel repassé à « failed »', async () => {
+			const { reminders } = await create();
+			await reminders.record('101', '2026-01-05', 'dm', 'sent');
+
+			await reminders.record('101', '2026-01-05', 'dm', 'failed');
+
+			expect(await reminders.wasSent('101', '2026-01-05', 'dm')).toBe(false);
+		});
+
 		it('distingue membre, jour et destination', async () => {
 			const { reminders } = await create();
 			await reminders.record('101', '2026-01-05', 'channel:201', 'sent');
@@ -203,7 +242,10 @@ function completionsContract(create: CreateRepository): void {
 	});
 }
 
-/** Le même comportement pour la mémoire et la base : le double ne peut pas dériver. */
+/**
+ * Le même comportement attendu de la mémoire et de la base. Un écart entre les deux
+ * ne se voit que si les essais sur la base locale sont lancés.
+ */
 export function repositoryContract(create: CreateRepository): void {
 	accountsContract(create);
 	purgeContract(create);
