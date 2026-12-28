@@ -1,7 +1,8 @@
 /*
  * Le ménage, une fois par jour à Paris : archiver les tâches finies, noter les départs du
  * bureau et effacer ce qui a fait son temps. Chaque étape peut être refaite sans dommage :
- * celle qui échoue est reprise plus tard, et un redémarrage les refait toutes.
+ * celle qui échoue est reprise plus tard, et un redémarrage les refait toutes. Seul
+ * l'archivage attend Notion : son silence ne doit pas retarder les effacements.
  */
 
 import type { Guild } from 'discord.js';
@@ -161,9 +162,12 @@ async function purge(engine: Engine, today: Day, spare: readonly string[]): Prom
 	try {
 		const before = addDays(today, 1 - DEPARTED_DAYS);
 		const removed = await repository.accounts.purgeLeftBefore(before, spare);
+		if (removed > 0) {
+			logger.info({ removed }, 'tâches : comptes partis effacés');
+		}
 		const orphans = await repository.settings.purgeOrphans();
-		if (removed > 0 || orphans > 0) {
-			logger.info({ removed, orphans }, 'tâches : comptes partis et réglages sans compte effacés');
+		if (orphans > 0) {
+			logger.info({ orphans }, 'tâches : réglages sans compte effacés');
 		}
 	} finally {
 		await accounts.load();
@@ -218,12 +222,17 @@ const remindersStep =
 
 /** Le travail d'un jour : ce qui a réussi n'est pas refait, le reste est repris plus tard. */
 function createDays(engine: Engine) {
-	const { now, watch } = engine;
+	const { now, watch, lastFullLoadDay } = engine;
+	const always = (): boolean => true;
 	const steps = [
-		{ name: 'départs', step: departuresStep(engine) },
-		{ name: 'rappels', step: remindersStep(engine) },
-		// L'archivage en dernier : Notion en panne ne doit pas retarder les effacements.
-		{ name: 'archivage', step: archiveStep(engine) }
+		{ name: 'départs', step: departuresStep(engine), ready: always },
+		{ name: 'rappels', step: remindersStep(engine), ready: always },
+		// Sur des tâches relues ce jour-là. En dernier : le plus long, il ne retarde rien.
+		{
+			name: 'archivage',
+			step: archiveStep(engine),
+			ready: (today: Day) => lastFullLoadDay() === today
+		}
 	];
 	const done = new Set<string>();
 	let day: Day | undefined;
@@ -242,11 +251,11 @@ function createDays(engine: Engine) {
 			return;
 		}
 		let failed = false;
-		for (const { name, step } of steps) {
+		for (const { name, step, ready } of steps) {
 			if (engine.isClosed()) {
 				return;
 			}
-			if (done.has(name)) {
+			if (done.has(name) || !ready(today)) {
 				continue;
 			}
 			try {
@@ -287,7 +296,7 @@ export function createCleanup(deps: CleanupDeps) {
 	const pass = createDays({ ...deps, watch, isClosed: () => closed });
 
 	function run(now: Date): Promise<void> {
-		if (closed || !guild || hourOf(now) < HOUR || deps.lastFullLoadDay() !== dayOf(now)) {
+		if (closed || !guild || hourOf(now) < HOUR) {
 			return Promise.resolve();
 		}
 		running = pass(guild);

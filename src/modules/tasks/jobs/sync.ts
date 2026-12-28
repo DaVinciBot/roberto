@@ -10,7 +10,7 @@ const FULL_LOAD_HOUR = 4;
 
 export function createSyncJob({ cache }: { readonly cache: TaskCache }): {
 	job: JobDefinition;
-	/** Le jour du dernier chargement complet réussi : le ménage attend celui du jour. */
+	/** Le jour du dernier chargement complet réussi : l'archivage attend celui du jour. */
 	lastFullLoadDay: () => Day | undefined;
 } {
 	const lastFullLoadDay = (): Day | undefined => cache.loadedAt && dayOf(cache.loadedAt);

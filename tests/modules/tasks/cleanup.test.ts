@@ -224,22 +224,52 @@ describe('moment du passage', () => {
 	});
 });
 
+describe('sans relecture complète de Notion', () => {
+	it("efface quand même ; l'archivage attend, sans échec ni pause", async () => {
+		const h = await createHarness([done('t1')]);
+		const orphans = vi.spyOn(h.repository.settings, 'purgeOrphans');
+		const reminders = vi.spyOn(h.repository.reminders, 'purgeBefore');
+		h.demote(BOB.discordId);
+
+		await h.clean(morning('2027-01-04'));
+
+		expect(h.markLeft).toHaveBeenCalledWith(BOB.discordId, '2027-01-04');
+		expect(h.purge).toHaveBeenCalledOnce();
+		expect(orphans).toHaveBeenCalledOnce();
+		expect(reminders).toHaveBeenCalledOnce();
+		expect(h.store.count('update')).toBe(0);
+		expect(h.alert).not.toHaveBeenCalled();
+		expect(h.output()).not.toContain('ménage à reprendre');
+
+		// Dès la minute suivante si Notion revient, sans refaire le reste.
+		h.clock.now = new Date('2027-01-04T04:01:00Z');
+		await h.job('sync');
+		await h.clean();
+		await expect(h.statusOf('t1')).resolves.toBe('Archivée');
+		expect(h.purge).toHaveBeenCalledOnce();
+	});
+
+	it('ne commence rien avant 4 h', async () => {
+		const h = await createHarness();
+		await h.clean('2027-01-04T02:59:00Z');
+		expect(h.purge).not.toHaveBeenCalled();
+	});
+});
+
 describe('pannes du ménage', () => {
 	it('une étape muette toute la journée alerte une fois, puis chaque jour', async () => {
 		const h = await createHarness();
 		const webhook = plugWebhook(h);
-		h.clock.now = new Date(morning('2027-01-04'));
 		vi.spyOn(h.repository.reminders, 'purgeBefore').mockRejectedValue(
 			new TransientError('titre confidentiel', '503')
 		);
 
-		await h.job('sync');
 		for (let hour = 4; hour < 22; hour += 1) {
 			await h.clean(`2027-01-04T${String(hour).padStart(2, '0')}:00:00Z`);
 		}
 		expect(webhook.kinds()).toEqual(['tasks/menage TransientError 503']);
 
-		await h.night('2027-01-05');
+		await h.clean(morning('2027-01-05'));
 		expect(webhook.kinds()).toHaveLength(2);
 		expect(`${webhook.received().join()}${h.output()}`).not.toContain('confidentiel');
 	});
@@ -249,12 +279,12 @@ describe('pannes du ménage', () => {
 		const webhook = plugWebhook(h);
 		h.guildRoles.clear();
 		webhook.answer(500);
-		await h.night('2027-01-04');
+		await h.clean(morning('2027-01-04'));
 		webhook.answer(204);
 		await h.clean('2027-01-04T09:00:00Z');
 		expect(webhook.kinds()).toEqual([]);
 
-		await h.night('2027-01-05');
+		await h.clean(morning('2027-01-05'));
 
 		expect(webhook.kinds()).toEqual(['tasks/menage DataError bureau_role_missing']);
 	});
@@ -271,6 +301,20 @@ describe('pannes du ménage', () => {
 
 		expect(webhook.kinds()).toEqual(['tasks/menage DataError validation_error']);
 		expect(h.output().split('archivage en échec')).toHaveLength(11);
+	});
+
+	it('dit combien de comptes sont effacés même si les réglages orphelins restent', async () => {
+		const h = await createHarness();
+		h.demote(BOB.discordId);
+		await h.night('2027-01-04');
+		vi.spyOn(h.repository.settings, 'purgeOrphans').mockRejectedValueOnce(
+			new TransientError('base en panne')
+		);
+
+		await h.night('2027-03-01');
+
+		await expect(h.linked()).resolves.toEqual([ADA.discordId]);
+		expect(h.output()).toContain('"removed":1');
 	});
 });
 
