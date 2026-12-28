@@ -40,7 +40,14 @@ describe('assertInserted', () => {
 		expect(`${converted.message} ${JSON.stringify(converted)}`).not.toContain('Alice');
 	});
 
-	it.each([{ code: '' }, {}])('se passe de code : %o', (withoutCode) => {
+	it.each([
+		[{ code: '' }, 503, 'TransientError'],
+		[{}, 401, 'DataError']
+	])('sans code de la base, %o garde le statut %i', (withoutCode, status, name) => {
+		expect(describeError(failureOf(withoutCode, status))).toEqual({ name, code: String(status) });
+	});
+
+	it.each([{ code: '' }, {}])('sans réponse du tout, se passe de code : %o', (withoutCode) => {
 		expect(describeError(failureOf(withoutCode, 0))).toEqual({ name: 'TransientError' });
 	});
 });

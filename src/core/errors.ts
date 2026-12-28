@@ -25,10 +25,12 @@ const TRANSIENT_STATUSES = new Set([0, 408, 429]);
 
 /**
  * Traduit l'erreur d'une réponse de la base, simple objet, et son statut HTTP. Seul
- * le code est repris : `message`, `details` et `hint` peuvent citer des valeurs.
+ * le code est repris : `message`, `details` et `hint` peuvent citer des valeurs. Sans
+ * code de la base, le statut en tient lieu ; 0 veut dire qu'aucune réponse n'est venue.
  */
 export function toStoreError(error: { code?: string }, status: number): TransientError | DataError {
-	const code = error.code === '' ? undefined : error.code;
+	const answered = status === 0 ? undefined : String(status);
+	const code = error.code === undefined || error.code === '' ? answered : error.code;
 	return TRANSIENT_STATUSES.has(status) || status >= 500
 		? new TransientError('base indisponible', code)
 		: new DataError('requête refusée par la base', code);
