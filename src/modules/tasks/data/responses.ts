@@ -38,6 +38,8 @@ export function rowsOf<T>(
 }
 
 export const PAGE_SIZE = 1000;
+/** Des identifiants dans l'adresse : par lots, pour qu'elle reste courte. */
+export const BATCH_SIZE = 100;
 
 /**
  * Toutes les lignes, page après page à partir de la dernière clé lue : la base

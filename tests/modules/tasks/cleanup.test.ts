@@ -1,8 +1,10 @@
+import { HTTPError } from 'discord.js';
 import { describe, expect, it, vi } from 'vitest';
+import type { Alerter } from '../../../src/core/alerter.js';
 import { DataError, TransientError } from '../../../src/core/errors.js';
 import type { Task } from '../../../src/modules/tasks/domain/task.js';
 import { BUREAU_ROLE_ID } from '../../support/discord.js';
-import { settle, task } from '../../support/memoryStore.js';
+import { deferred, settle, task } from '../../support/memoryStore.js';
 import {
 	ADA,
 	apiError,
@@ -18,6 +20,15 @@ const done = (id: string, fields: Partial<Task> = {}): Task =>
 /** 5 h à Paris. */
 const morning = (day: string): string => `${day}T04:00:00Z`;
 
+/** Comme `@discordjs/rest` sur une réponse 5xx. */
+const serverError = (): HTTPError =>
+	new HTTPError(503, 'Service Unavailable', 'GET', 'https://discord.invalid', {
+		files: undefined,
+		body: undefined
+	});
+
+const CAROL = { discordId: '4003', notionId: 'notion-carol' };
+
 async function createHarness(tasks: readonly Task[] = []) {
 	const h = await createRemindersHarness({ tasks });
 	/** Les rôles du serveur : comme discord.js, un rôle inconnu rend `null`. */
@@ -31,9 +42,16 @@ async function createHarness(tasks: readonly Task[] = []) {
 			return failure ? Promise.reject(failure) : fetch(options);
 		}
 	});
+	const roleFailures: Error[] = [];
 	Object.assign(h.guild, {
 		roles: {
-			fetch: (id: string) => Promise.resolve(guildRoles.has(id) ? { id } : null)
+			fetch: (id: string) => {
+				const failure = roleFailures.shift();
+				if (failure) {
+					return Promise.reject(failure);
+				}
+				return Promise.resolve(guildRoles.has(id) ? { id } : null);
+			}
 		}
 	});
 	const job = async (name: string): Promise<void> => {
@@ -57,6 +75,12 @@ async function createHarness(tasks: readonly Task[] = []) {
 		...h,
 		guildRoles,
 		failures,
+		roleFailures,
+		/** Ce que chaque alerte a reçu. */
+		alerts: () =>
+			(h.alert.mock.calls as unknown as [Parameters<Alerter['alert']>[0]][]).map(
+				([input]) => input
+			),
 		job,
 		clean,
 		night,
@@ -160,12 +184,30 @@ describe('archivage', () => {
 
 		expect(h.store.count('update')).toBe(2);
 		expect(h.alert).toHaveBeenCalledTimes(1);
-		expect(h.alert.mock.calls[0]).toMatchObject([{ source: 'tasks/menage' }]);
+		const [alert] = h.alerts();
+		expect(alert).toMatchObject({ source: 'tasks/menage' });
+		expect(h.output()).toContain(`"reference":"${alert?.reference ?? 'absente'}"`);
 		expect(h.output()).not.toContain('Secret');
 	});
 });
 
 describe('moment du passage', () => {
+	it("efface ce qui a fait son temps avant d'archiver", async () => {
+		const h = await createHarness([done('t1')]);
+		const reminders = vi.spyOn(h.repository.reminders, 'purgeBefore');
+		h.clock.now = new Date(morning('2027-01-04'));
+		await h.job('sync');
+		const gate = h.store.hold('update');
+
+		const running = h.clean();
+		await settle();
+
+		expect(h.purge).toHaveBeenCalledOnce();
+		expect(reminders).toHaveBeenCalledOnce();
+		gate.release();
+		await running;
+	});
+
 	it("attend 4 h, puis la relecture complète du jour, et ne passe qu'une fois", async () => {
 		const h = await createHarness([done('t1')]);
 		const list = vi.spyOn(h.repository.completions, 'dueBefore');
@@ -227,23 +269,74 @@ describe('départs', () => {
 		await expect(h.linked()).resolves.toEqual([ADA.discordId, BOB.discordId]);
 	});
 
-	it('ne change rien à un compte dont Discord ne dit rien, et ne purge pas', async () => {
+	it("efface les autres quand Discord ne dit rien d'un compte, puis reprend", async () => {
 		const h = await createHarness();
+		await h.repository.accounts.link(CAROL);
 		h.demote(BOB.discordId);
+		h.demote(CAROL.discordId);
 		await h.night('2027-01-04');
-		h.failures.set(BOB.discordId, apiError(0, 500));
+		h.failures.set(CAROL.discordId, serverError());
 		h.markLeft.mockClear();
-		h.purge.mockClear();
 
 		await h.night('2027-03-01');
 
-		expect(h.markLeft.mock.calls).toEqual([[ADA.discordId, null]]);
-		expect(h.purge).not.toHaveBeenCalled();
-		await expect(h.linked()).resolves.toHaveLength(2);
+		expect(h.markLeft).not.toHaveBeenCalledWith(CAROL.discordId, expect.anything());
+		await expect(h.linked()).resolves.toEqual([ADA.discordId, CAROL.discordId]);
+		expect(h.alert).not.toHaveBeenCalled();
 
 		h.failures.clear();
 		await h.clean('2027-03-01T04:05:00Z');
 		await expect(h.linked()).resolves.toEqual([ADA.discordId]);
+	});
+
+	it('traite un compte Discord supprimé comme un départ', async () => {
+		const h = await createHarness();
+		h.failures.set(BOB.discordId, apiError(10013, 404));
+
+		await h.night('2027-01-04');
+
+		expect(h.markLeft).toHaveBeenCalledWith(BOB.discordId, '2027-01-04');
+	});
+
+	it("ne note ni n'efface personne quand le rôle ne se lit pas, puis reprend", async () => {
+		const h = await createHarness();
+		h.demote(BOB.discordId);
+		h.roleFailures.push(serverError());
+
+		await h.night('2027-01-04');
+
+		expect(h.markLeft).not.toHaveBeenCalled();
+		expect(h.purge).not.toHaveBeenCalled();
+		await h.clean('2027-01-04T04:05:00Z');
+		expect(h.markLeft).toHaveBeenCalledWith(BOB.discordId, '2027-01-04');
+		expect(h.purge).toHaveBeenCalledOnce();
+	});
+
+	it('relit les comptes après un effacement en échec, et le reprend', async () => {
+		const h = await createHarness();
+		const list = vi.spyOn(h.repository.accounts, 'list');
+		const orphans = vi.spyOn(h.repository.settings, 'purgeOrphans');
+		h.purge.mockRejectedValueOnce(new TransientError('base en panne'));
+
+		await h.night('2027-01-04');
+
+		expect(list.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+			h.purge.mock.invocationCallOrder[0] ?? Infinity
+		);
+		await h.clean('2027-01-04T04:05:00Z');
+		expect(h.purge).toHaveBeenCalledTimes(2);
+		expect(orphans).toHaveBeenCalledOnce();
+	});
+
+	it('efface les réglages restés sans compte', async () => {
+		const h = await createHarness();
+		await h.repository.settings.saveMember('4999', { hour: 7 });
+		await h.repository.settings.saveMember(ADA.discordId, { hour: 8 });
+
+		await h.night('2027-01-04');
+
+		await expect(h.repository.settings.member('4999')).resolves.toBeUndefined();
+		await expect(h.repository.settings.member(ADA.discordId)).resolves.toEqual({ hour: 8 });
 	});
 
 	it("attend de savoir avant de noter un départ quand personne n'est vu présent", async () => {
@@ -257,9 +350,9 @@ describe('départs', () => {
 	});
 
 	it.each([
-		['tous les comptes paraissent partis', false],
-		["le rôle du bureau n'existe plus", true]
-	])("quand %s : ne note ni n'efface personne, et alerte une fois", async (_, roleGone) => {
+		['tous les comptes paraissent partis', false, 'all_accounts_departed'],
+		["le rôle du bureau n'existe plus", true, 'bureau_role_missing']
+	])("quand %s : n'efface personne et alerte chaque jour", async (_, roleGone, code) => {
 		const h = await createHarness();
 		h.demote(ADA.discordId);
 		h.demote(BOB.discordId);
@@ -269,12 +362,20 @@ describe('départs', () => {
 
 		await h.night('2027-01-04');
 		await h.clean('2027-01-04T06:00:00Z');
+		expect(h.alert).toHaveBeenCalledTimes(1);
 		await h.night('2027-03-01');
 
 		expect(h.markLeft).not.toHaveBeenCalled();
 		expect(h.purge).not.toHaveBeenCalled();
 		await expect(h.linked()).resolves.toHaveLength(2);
-		expect(h.alert).toHaveBeenCalledTimes(1);
+		const alerts = h.alerts();
+		expect(alerts).toHaveLength(2);
+		for (const { source, error, reference } of alerts) {
+			expect(source).toBe('tasks/menage');
+			expect(error).toMatchObject({ name: 'DataError', code });
+			expect(h.output()).toContain(`"reference":"${reference}"`);
+		}
+		expect(alerts[0]?.reference).not.toBe(alerts[1]?.reference);
 	});
 
 	it("note le départ d'un compte seul", async () => {
@@ -288,17 +389,26 @@ describe('départs', () => {
 		expect(h.alert).not.toHaveBeenCalled();
 	});
 
-	it("ne purge pas quand un retour n'a pas pu être noté", async () => {
+	it("épargne le compte dont le retour n'a pas pu être noté, et efface les autres", async () => {
 		const h = await createHarness();
+		await h.repository.accounts.link(CAROL);
 		h.demote(BOB.discordId);
+		h.demote(CAROL.discordId);
 		await h.night('2027-01-04');
 		h.promote(BOB.discordId);
+		const real = h.markLeft.getMockImplementation();
+		h.markLeft.mockImplementation((discordId, day) =>
+			discordId === BOB.discordId
+				? Promise.reject(new TransientError('base en panne'))
+				: (real?.(discordId, day) ?? Promise.resolve())
+		);
 		h.purge.mockClear();
-		h.markLeft.mockRejectedValue(new TransientError('base en panne'));
 
 		await h.night('2027-03-01');
 
-		expect(h.purge).not.toHaveBeenCalled();
+		await expect(h.linked()).resolves.toEqual([ADA.discordId, BOB.discordId]);
+		await h.clean('2027-03-01T04:05:00Z');
+		expect(h.purge).toHaveBeenCalledTimes(2);
 	});
 });
 
@@ -334,8 +444,38 @@ describe('arrêt', () => {
 		await Promise.all([running, stop]);
 
 		expect(h.store.count('update')).toBe(1);
-		expect(h.purge).not.toHaveBeenCalled();
 		await h.night('2027-01-05');
 		expect(h.store.count('update')).toBe(1);
+		expect(h.purge).toHaveBeenCalledOnce();
+	});
+
+	it("pendant les départs, finit la lecture en cours et ne commence rien d'autre", async () => {
+		const h = await createHarness([done('t1')]);
+		h.demote(BOB.discordId);
+		h.clock.now = new Date(morning('2027-01-04'));
+		await h.job('sync');
+		const gate = deferred();
+		const fetch = vi.fn(h.guild.members.fetch.bind(h.guild.members));
+		Object.assign(h.guild.members, {
+			fetch: async (options: { user: string }) => {
+				await gate.promise;
+				return fetch(options);
+			}
+		});
+		const running = h.clean();
+		await settle();
+
+		let stopped = false;
+		const stop = h.module.stop?.().then(() => (stopped = true));
+		await settle();
+		expect(stopped).toBe(false);
+
+		gate.release();
+		await Promise.all([running, stop]);
+
+		expect(fetch).toHaveBeenCalledOnce();
+		expect(h.markLeft).not.toHaveBeenCalled();
+		expect(h.purge).not.toHaveBeenCalled();
+		expect(h.store.count('update')).toBe(0);
 	});
 });

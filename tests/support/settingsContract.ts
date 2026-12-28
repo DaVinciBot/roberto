@@ -47,6 +47,32 @@ export function settingsContract(create: CreateRepository): void {
 		});
 	});
 
+	describe('settings.purgeOrphans', () => {
+		it('efface les seuls réglages sans compte associé, partis compris', async () => {
+			const { accounts, settings, dmFailures } = await create();
+			await accounts.link({ discordId: '101', notionId: 'notion-101' });
+			await accounts.link({ discordId: '102', notionId: 'notion-102' });
+			await accounts.markLeft('102', '2026-01-01');
+			for (const id of ['101', '102', '103']) {
+				await settings.saveMember(id, { hour: 7 });
+			}
+			await dmFailures.claimNotice('104');
+
+			expect(await settings.purgeOrphans()).toBe(2);
+
+			expect(await settings.member('101')).toStrictEqual({ hour: 7 });
+			expect(await settings.member('102')).toStrictEqual({ hour: 7 });
+			expect(await settings.member('103')).toBeUndefined();
+			expect(await dmFailures.claimNotice('104')).toBe(true);
+		});
+
+		it('ne fait rien sans réglage', async () => {
+			const { settings } = await create();
+
+			expect(await settings.purgeOrphans()).toBe(0);
+		});
+	});
+
 	describe('dmFailures', () => {
 		it("accorde la notification une seule fois, jusqu'à l'effacement", async () => {
 			const { dmFailures, settings } = await create();

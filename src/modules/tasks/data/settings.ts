@@ -8,7 +8,7 @@ import {
 	type MemberSettings
 } from '../domain/settings.js';
 import type { TasksRepository } from '../repository.js';
-import { confirm, READ, rowsOf, UPSERTED } from './responses.js';
+import { allRows, BATCH_SIZE, confirm, PAGE_SIZE, READ, rowsOf, UPSERTED } from './responses.js';
 
 const COLUMNS =
 	'enabled, hour, days_before, overdue_weekdays, destination, assignment_notice' as const;
@@ -83,6 +83,40 @@ async function saveMember(
 	rowsOf(saved, UPSERTED);
 }
 
+/** Toutes les clés d'une table rangée par `discord_id`. */
+async function discordIds(
+	client: RobertoClient,
+	table: 'member_settings' | 'notion_accounts'
+): Promise<string[]> {
+	const rows = await allRows(
+		(after) => {
+			const query = client.from(table).select('discord_id').order('discord_id').limit(PAGE_SIZE);
+			return after === undefined ? query : query.gt('discord_id', after);
+		},
+		(row) => row.discord_id
+	);
+	return rows.map((row) => row.discord_id);
+}
+
+async function purgeOrphans(client: RobertoClient): Promise<number> {
+	// Les réglages d'abord : lus après les comptes, ceux d'un compte associé entre les deux
+	// lectures passeraient pour orphelins.
+	const settled = await discordIds(client, 'member_settings');
+	const linked = new Set(await discordIds(client, 'notion_accounts'));
+	const orphans = settled.filter((id) => !linked.has(id));
+	let removed = 0;
+	for (let start = 0; start < orphans.length; start += BATCH_SIZE) {
+		const batch = orphans.slice(start, start + BATCH_SIZE);
+		const deleted = await client
+			.from('member_settings')
+			.delete()
+			.in('discord_id', batch)
+			.select('discord_id');
+		removed += rowsOf(deleted).length;
+	}
+	return removed;
+}
+
 export function createSettings(client: RobertoClient): TasksRepository['settings'] {
 	return {
 		async bureau() {
@@ -108,7 +142,8 @@ export function createSettings(client: RobertoClient): TasksRepository['settings
 			const own = response.data ? fromRow(response.data) : {};
 			return Object.keys(own).length > 0 ? own : undefined;
 		},
-		saveMember: (discordId, settings) => saveMember(client, discordId, settings)
+		saveMember: (discordId, settings) => saveMember(client, discordId, settings),
+		purgeOrphans: () => purgeOrphans(client)
 	};
 }
 

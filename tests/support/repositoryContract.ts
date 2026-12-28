@@ -112,6 +112,24 @@ function purgeContract(create: CreateRepository): void {
 			expect(await accounts.purgeLeftBefore('2026-01-10')).toBe(0);
 		});
 
+		it('épargne les comptes désignés, avec leurs réglages et rappels', async () => {
+			const { accounts, settings, reminders } = await create();
+			for (const account of [ada, bob]) {
+				await accounts.link(account);
+				await settings.saveMember(account.discordId, { hour: 7 });
+				await reminders.record(account.discordId, '2026-01-01', 'dm', 'sent');
+				await accounts.markLeft(account.discordId, '2026-01-01');
+			}
+
+			expect(await accounts.purgeLeftBefore('2026-02-01', [ada.discordId, '999'])).toBe(1);
+
+			expect(await accounts.list()).toStrictEqual([ada]);
+			expect(await settings.member(ada.discordId)).toStrictEqual({ hour: 7 });
+			expect(await reminders.wasSent(ada.discordId, '2026-01-01', 'dm')).toBe(true);
+			// Épargné une fois, pas pour toujours.
+			expect(await accounts.purgeLeftBefore('2026-02-01')).toBe(1);
+		});
+
 		it("ne recule pas un départ déjà noté, et null l'efface", async () => {
 			const { accounts } = await create();
 			await accounts.link(ada);

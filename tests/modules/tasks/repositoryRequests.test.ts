@@ -54,6 +54,7 @@ const CALLS: [string, Call][] = [
 	['settings.member', (r) => r.settings.member('1')],
 	['settings.saveMember', (r) => r.settings.saveMember('1', { hour: 1 })],
 	['settings.saveMember null', (r) => r.settings.saveMember('1', null)],
+	['settings.purgeOrphans', (r) => r.settings.purgeOrphans()],
 	['reminders.wasSent', (r) => r.reminders.wasSent('1', '2026-01-01', 'dm')],
 	['reminders.record', (r) => r.reminders.record('1', '2026-01-01', 'dm', 'sent')],
 	['reminders.purgeBefore', (r) => r.reminders.purgeBefore('2026-01-01')],
@@ -216,6 +217,26 @@ describe('dissociation', () => {
 	});
 });
 
+describe('réglages sans compte', () => {
+	it('lit les réglages avant les comptes, puis efface les seuls sans compte', async () => {
+		const settings = rows({ discord_id: '1' }, { discord_id: '2' });
+		const accounts = rows({ discord_id: '2', notion_id: 'n' });
+		const { repository, requests, sent } = setup(settings, rows(), accounts, rows(), settings);
+
+		await repository.settings.purgeOrphans();
+
+		// Dans l'autre ordre, les réglages d'un compte associé entre-temps partiraient.
+		expect(sent()).toStrictEqual([
+			'GET member_settings',
+			'GET member_settings',
+			'GET notion_accounts',
+			'GET notion_accounts',
+			'DELETE member_settings'
+		]);
+		expect(requests.at(-1)?.url.searchParams.get('discord_id')).toBe('in.(1)');
+	});
+});
+
 describe('purge des partis', () => {
 	const gone = rows({ discord_id: '1' }, { discord_id: '2' });
 
@@ -254,6 +275,15 @@ describe('purge des partis', () => {
 		expect(sent().filter((line) => line === 'DELETE sent_reminders')).toHaveLength(2);
 		const filter = requests[2]?.url.searchParams.get('discord_id') ?? '';
 		expect(filter.split(',')).toHaveLength(100);
+	});
+
+	it("n'envoie aucun effacement pour un compte épargné", async () => {
+		const { repository, requests } = setup(gone, rows(), rows(), rows(), rows());
+
+		await repository.accounts.purgeLeftBefore('2026-01-01', ['1']);
+
+		const filters = requests.slice(2).map(({ url }) => url.searchParams.get('discord_id'));
+		expect(filters).toStrictEqual(['in.(2)', 'in.(2)', 'in.(2)']);
 	});
 
 	it('ne supprime rien sans parti', async () => {

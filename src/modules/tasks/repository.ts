@@ -29,8 +29,11 @@ export interface TasksRepository {
 		unlink(discordId: string): Promise<boolean>;
 		/** Garde la première date de départ notée ; `null` l'efface. */
 		markLeft(discordId: string, day: Day | null): Promise<void>;
-		/** Efface les partis avant `day`, leurs réglages et leurs rappels ; rend leur nombre. */
-		purgeLeftBefore(day: Day): Promise<number>;
+		/**
+		 * Efface les partis avant `day`, leurs réglages et leurs rappels, sauf ceux de `spare` ;
+		 * rend leur nombre.
+		 */
+		purgeLeftBefore(day: Day, spare?: readonly string[]): Promise<number>;
 	};
 	boards: {
 		list(): Promise<Board[]>;
@@ -43,6 +46,8 @@ export interface TasksRepository {
 		member(discordId: string): Promise<MemberSettings | undefined>;
 		/** Remplace tous les réglages personnels ; `null` les vide. */
 		saveMember(discordId: string, settings: MemberSettings | null): Promise<void>;
+		/** Efface les réglages personnels restés sans compte associé ; rend leur nombre. */
+		purgeOrphans(): Promise<number>;
 	};
 	reminders: {
 		wasSent(discordId: string, day: Day, destination: string): Promise<boolean>;

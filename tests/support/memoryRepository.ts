@@ -45,10 +45,11 @@ function memoryAccounts(state: State): TasksRepository['accounts'] {
 			}
 			return Promise.resolve();
 		},
-		purgeLeftBefore(day) {
+		purgeLeftBefore(day, spare = []) {
 			const gone = [...accounts]
 				.filter(([, { leftOn }]) => leftOn !== null && leftOn < day)
-				.map(([discordId]) => discordId);
+				.map(([discordId]) => discordId)
+				.filter((discordId) => !spare.includes(discordId));
 			for (const discordId of gone) {
 				accounts.delete(discordId);
 				members.delete(discordId);
@@ -84,7 +85,7 @@ function memoryBoards({ boards }: State): TasksRepository['boards'] {
 	};
 }
 
-function memorySettings({ members }: State): TasksRepository['settings'] {
+function memorySettings({ accounts, members, noticed }: State): TasksRepository['settings'] {
 	let bureau = DEFAULT_SETTINGS;
 	return {
 		bureau: () => Promise.resolve(structuredClone(bureau)),
@@ -103,6 +104,16 @@ function memorySettings({ members }: State): TasksRepository['settings'] {
 				members.set(discordId, structuredClone(settings));
 			}
 			return Promise.resolve();
+		},
+		purgeOrphans() {
+			const orphans = [...new Set([...members.keys(), ...noticed])].filter(
+				(discordId) => !accounts.has(discordId)
+			);
+			for (const discordId of orphans) {
+				members.delete(discordId);
+				noticed.delete(discordId);
+			}
+			return Promise.resolve(orphans.length);
 		}
 	};
 }

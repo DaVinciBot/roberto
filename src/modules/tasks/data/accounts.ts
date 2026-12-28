@@ -1,11 +1,9 @@
 import type { RobertoClient } from '../../../adapters/supabase/client.js';
 import type { Day } from '../domain/task.js';
 import type { TasksRepository } from '../repository.js';
-import { allRows, confirm, PAGE_SIZE, rowsOf, UPSERTED } from './responses.js';
+import { allRows, BATCH_SIZE, confirm, PAGE_SIZE, rowsOf, UPSERTED } from './responses.js';
 
 const UNIQUE_VIOLATION = '23505';
-/** Des identifiants dans l'adresse : par lots, pour qu'elle reste courte. */
-const BATCH_SIZE = 100;
 
 /** Le compte en dernier : si la purge s'arrête en route, le passage suivant la finit. */
 async function purgeBatch(client: RobertoClient, ids: string[], day: Day): Promise<number> {
@@ -20,7 +18,11 @@ async function purgeBatch(client: RobertoClient, ids: string[], day: Day): Promi
 	return rowsOf(removed).length;
 }
 
-async function purgeLeftBefore(client: RobertoClient, day: Day): Promise<number> {
+async function purgeLeftBefore(
+	client: RobertoClient,
+	day: Day,
+	spare: readonly string[] = []
+): Promise<number> {
 	const gone = await allRows(
 		(after) => {
 			const query = client
@@ -33,7 +35,7 @@ async function purgeLeftBefore(client: RobertoClient, day: Day): Promise<number>
 		},
 		(row) => row.discord_id
 	);
-	const ids = gone.map((row) => row.discord_id);
+	const ids = gone.map((row) => row.discord_id).filter((id) => !spare.includes(id));
 	let removed = 0;
 	for (let start = 0; start < ids.length; start += BATCH_SIZE) {
 		removed += await purgeBatch(client, ids.slice(start, start + BATCH_SIZE), day);
@@ -96,7 +98,7 @@ export function createAccounts(client: RobertoClient): TasksRepository['accounts
 			return rowsOf(removed).length > 0;
 		},
 		markLeft: (discordId, day) => markLeft(client, discordId, day),
-		purgeLeftBefore: (day) => purgeLeftBefore(client, day)
+		purgeLeftBefore: (day, spare) => purgeLeftBefore(client, day, spare)
 	};
 }
 

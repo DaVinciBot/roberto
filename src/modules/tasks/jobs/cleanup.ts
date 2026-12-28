@@ -7,7 +7,7 @@
 import type { Guild } from 'discord.js';
 import type { Alerter } from '../../../core/alerter.js';
 import { SYSTEM_ACTOR } from '../../../core/audit.js';
-import { ConfigError, describeError } from '../../../core/errors.js';
+import { DataError, describeError } from '../../../core/errors.js';
 import { newReference } from '../../../core/reference.js';
 import { defineJob, type JobDefinition } from '../../../discord/definitions.js';
 import type { Accounts } from '../accounts.js';
@@ -106,9 +106,12 @@ function archiveStep(engine: Engine): Step {
 	};
 }
 
+type Doubt = 'bureau_role_missing' | 'all_accounts_departed';
+
 interface Presence {
 	readonly present: readonly string[];
 	readonly gone: readonly string[];
+	readonly unknownIds: readonly string[];
 	readonly unknown: ReturnType<typeof createFailures>;
 }
 
@@ -121,6 +124,7 @@ async function presenceOf(
 	const { bureauMember } = createDelivery(engine);
 	const present: string[] = [];
 	const gone: string[] = [];
+	const unknownIds: string[] = [];
 	const unknown = createFailures();
 	for (const { discordId } of accounts) {
 		if (engine.isClosed()) {
@@ -131,16 +135,18 @@ async function presenceOf(
 		} catch (error) {
 			const context = { userId: discordId, err: describeError(error) };
 			engine.logger.warn(context, 'tâches : appartenance au bureau non vérifiée');
+			unknownIds.push(discordId);
 			unknown.add(error);
 		}
 	}
-	return { present, gone, unknown };
+	return { present, gone, unknownIds, unknown };
 }
 
-/** Lève si une date n'a pas pu être écrite : un retour non noté serait effacé par la purge. */
-async function mark(engine: Engine, { present, gone }: Presence, today: Day): Promise<void> {
+/** Tout est tenté ; `spare` nomme ceux dont le retour n'a pas pu être noté. */
+async function mark(engine: Engine, { present, gone }: Presence, today: Day) {
 	const { repository, logger } = engine;
 	const failures = createFailures();
+	const spare: string[] = [];
 	const dates = [
 		...present.map((discordId) => [discordId, null] as const),
 		...gone.map((discordId) => [discordId, today] as const)
@@ -152,17 +158,24 @@ async function mark(engine: Engine, { present, gone }: Presence, today: Day): Pr
 			const context = { userId: discordId, err: describeError(error) };
 			logger.warn(context, 'tâches : départ ou retour non noté');
 			failures.add(error);
+			// Son ancienne date de départ est peut-être encore là.
+			if (day === null) {
+				spare.push(discordId);
+			}
 		}
 	}
-	failures.raise();
+	return { failures, spare };
 }
 
 /** La carte des comptes et les tableaux suivent, même après un effacement interrompu. */
-async function purge({ repository, accounts, boards, logger }: Engine, today: Day) {
+async function purge(engine: Engine, today: Day, spare: readonly string[]): Promise<void> {
+	const { repository, accounts, boards, logger } = engine;
 	try {
-		const removed = await repository.accounts.purgeLeftBefore(addDays(today, 1 - DEPARTED_DAYS));
-		if (removed > 0) {
-			logger.info({ removed }, 'tâches : comptes partis effacés');
+		const before = addDays(today, 1 - DEPARTED_DAYS);
+		const removed = await repository.accounts.purgeLeftBefore(before, spare);
+		const orphans = await repository.settings.purgeOrphans();
+		if (removed > 0 || orphans > 0) {
+			logger.info({ removed, orphans }, 'tâches : comptes partis et réglages sans compte effacés');
 		}
 	} finally {
 		await accounts.load();
@@ -170,34 +183,31 @@ async function purge({ repository, accounts, boards, logger }: Engine, today: Da
 	}
 }
 
-/** Un problème de configuration ne doit effacer personne : alerté une fois, jusqu'à sa fin. */
-function createDoubt({ alerter, logger }: Engine) {
-	let reported = false;
-	return {
-		async raise(accounts: number): Promise<void> {
-			logger.error({ accounts }, 'tâches : départs non notés, rôle du bureau à vérifier');
-			if (!reported) {
-				reported = true;
-				const error = new ConfigError('rôle du bureau introuvable ou retiré à tous les comptes');
-				const alert = { source: 'tasks/menage', error, reference: newReference() };
-				await alerter.alert(alert).catch(() => undefined);
-			}
-		},
-		clear: (): void => {
-			reported = false;
-		}
-	};
+/** La référence est la même au journal et dans l'alerte (ADR 0007). */
+async function alertWith({ alerter }: Engine, error: unknown, reference: string): Promise<void> {
+	await alerter.alert({ source: 'tasks/menage', error, reference }).catch(() => undefined);
+}
+
+/**
+ * Un problème de configuration ne doit effacer personne. Alerté à chaque passage qui le
+ * constate, donc chaque jour : une alerte perdue n'est pas la dernière.
+ */
+async function doubt(engine: Engine, code: Doubt, accounts: number): Promise<void> {
+	const reference = newReference();
+	const error = new DataError('départs non notés, rôle du bureau à vérifier', code);
+	const context = { accounts, reference, err: describeError(error) };
+	engine.logger.error(context, 'tâches : départs non notés, rôle du bureau à vérifier');
+	await alertWith(engine, error, reference);
 }
 
 function departuresStep(engine: Engine): Step {
 	const { repository, bureauRoleId } = engine;
-	const doubt = createDoubt(engine);
 
 	return async ({ guild, today }) => {
 		const accounts = await repository.accounts.list();
 		const role = await guild.roles.fetch(bureauRoleId, { force: true });
 		if (!role) {
-			await doubt.raise(accounts.length);
+			await doubt(engine, 'bureau_role_missing', accounts.length);
 			return;
 		}
 		const found = await presenceOf(engine, guild, accounts);
@@ -207,16 +217,17 @@ function departuresStep(engine: Engine): Step {
 		// Personne de présent parmi plusieurs : un rôle remplacé, plutôt que tous partis.
 		if (accounts.length > 1 && found.present.length === 0) {
 			found.unknown.raise();
-			await doubt.raise(accounts.length);
+			await doubt(engine, 'all_accounts_departed', accounts.length);
 			return;
 		}
-		doubt.clear();
-		await mark(engine, found, today);
-		// La purge efface par date : avec un compte inconnu, elle attend.
-		found.unknown.raise();
+		const marked = await mark(engine, found, today);
 		if (!engine.isClosed()) {
-			await purge(engine, today);
+			// La purge efface par date : ceux dont on ne sait rien sont épargnés.
+			await purge(engine, today, [...found.unknownIds, ...marked.spare]);
 		}
+		// L'étape reste à reprendre pour eux.
+		marked.failures.raise();
+		found.unknown.raise();
 	};
 }
 
@@ -227,11 +238,12 @@ const remindersStep =
 
 /** Le travail d'un jour : ce qui a réussi n'est pas refait, le reste est repris plus tard. */
 function createDays(engine: Engine) {
-	const { alerter, logger, now } = engine;
+	const { logger, now } = engine;
+	// L'archivage en dernier : Notion en panne ne doit pas retarder les effacements.
 	const steps = [
-		['archivage', archiveStep(engine)],
 		['départs', departuresStep(engine)],
-		['rappels', remindersStep(engine)]
+		['rappels', remindersStep(engine)],
+		['archivage', archiveStep(engine)]
 	] as const;
 	const done = new Set<string>();
 	let day: Day | undefined;
@@ -240,11 +252,11 @@ function createDays(engine: Engine) {
 	let alerted = false;
 
 	async function failed(step: string, error: unknown): Promise<void> {
-		logger.warn({ step, err: describeError(error) }, 'tâches : ménage à reprendre');
+		const reference = newReference();
+		logger.warn({ step, reference, err: describeError(error) }, 'tâches : ménage à reprendre');
 		if (!alerted && !isPassing(error)) {
 			alerted = true;
-			const alert = { source: 'tasks/menage', error, reference: newReference() };
-			await alerter.alert(alert).catch(() => undefined);
+			await alertWith(engine, error, reference);
 		}
 	}
 
