@@ -55,7 +55,10 @@ Une date passée est refusée. L'heure est celle de Paris.
 - **`/taches`** : sans option, tes tâches ouvertes. Avec `pole`, `statut` ou `en-retard`, les tâches **de tout le monde**,
   non assignées comprises. Ajoute `personne` pour ne voir que les siennes (les tiennes si tu te choisis).
 
-Une tâche sans pôle n'apparaît sur aucun tableau : tu la trouves avec `/taches`.
+Une tâche sans pôle n'apparaît sur aucun tableau. Si elle t'est assignée, `/taches` la montre ; si elle n'est à personne,
+cherche-la avec un filtre, par exemple `/taches statut:Pas commencée`.
+
+Une page **supprimée dans Notion** peut rester visible ici jusqu'à la relecture complète, chaque jour après 4 h.
 
 Pour installer ou retirer un tableau : `/tableau installer pole:… salon:…` et `/tableau retirer pole:…`. Le salon doit être
 dans une catégorie autorisée et visible par le bureau.
@@ -70,14 +73,19 @@ Ouvre sa fiche (par `/taches`, un tableau ou « Ouvrir » après la création) :
 - « Annulée » **ne supprime rien**. « En cours » rouvre une tâche terminée ou annulée.
 - Une tâche « Terminée » passe à « Archivée » **sept jours après**. Une tâche archivée se rouvre **dans Notion** seulement.
 - Sous-tâches et tâches bloquantes se lisent dans la fiche et se changent dans Notion.
+- **N'ajoute et ne renomme ni statut ni priorité dans Notion** : les tâches qui les portent disparaîtraient de Discord.
+  Demande d'abord aux mainteneurs.
 
 ## Les rappels
 
-**Ils sont coupés tant que le bureau ne les a pas activés** : `/rappels bureau actif:True`.
+**Ils sont coupés tant que le bureau ne les a pas activés** : `/rappels bureau actif:True`. Fais-le **tôt le matin**, une fois
+les tâches triées : après 9 h, les rappels du jour partent dans la minute, à tout le monde, et un lundi avec toutes les
+tâches en retard.
 
 Une fois activés, par défaut : un message privé à 9 h, la veille et le jour de l'échéance, puis chaque lundi tant que la
 tâche est en retard. Au plus **un rappel par jour** et par endroit, à l'heure choisie. Une tâche ajoutée ou redatée après
-l'heure du rappel n'en a pas ce jour-là : elle suit les rappels des jours suivants. Quand quelqu'un d'autre te confie une
+l'heure du rappel n'en a pas ce jour-là : elle suit les rappels des jours suivants (sauf si le bot
+redémarre entre-temps : le rappel du jour peut alors partir). Quand quelqu'un d'autre te confie une
 tâche depuis Discord, tu reçois aussi un message tout de suite.
 
 Une tâche sans tableau est toujours rappelée en message privé. Si Notion est en panne, le rappel attend, puis part au bout

@@ -46,3 +46,5 @@ Un module ne crée que les dossiers dont il a besoin.
 
 - Ajouter une fonctionnalité, c'est ajouter un dossier et une ligne dans `wiring.ts`.
 - Les tests du métier n'ont pas besoin de Discord.
+- Un module dont le démarrage échoue pour une raison passagère réessaie seul, sans arrêter les autres : son `start` doit
+  pouvoir être rappelé sans rien doubler.
