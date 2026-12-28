@@ -150,6 +150,9 @@ describe('choix des requêtes', () => {
 		const { repository } = setup(rows({ destination: 'courriel' }));
 
 		await expect(repository.settings.member('1')).rejects.toBeInstanceOf(DataError);
+		await expect(repository.settings.member('1')).rejects.toMatchObject({
+			code: 'unknown_destination'
+		});
 	});
 });
 

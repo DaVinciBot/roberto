@@ -1,34 +1,42 @@
-/* Les échecs des rappels : au journal chacun, et une seule alerte par sorte de panne. */
+/* Les échecs des rappels : au journal chacun, et une alerte par sorte de panne et par jour. */
 
 import type { Alerter } from '../../core/alerter.js';
 import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
 import { newReference } from '../../core/reference.js';
+import { dayOf } from './domain/dates.js';
+import type { Day } from './domain/task.js';
 import { isPassing } from './reminderErrors.js';
 
-export function createAlarm({ alerter, logger }: { alerter: Alerter; logger: Logger }) {
-	/** Ce qui échoue encore, et comment : une panne finit quand plus rien n'échoue ainsi. */
-	const broken = new Map<string, string>();
+interface AlarmDeps {
+	readonly alerter: Alerter;
+	readonly logger: Logger;
+	readonly now: () => Date;
+}
+
+export function createAlarm({ alerter, logger, now }: AlarmDeps) {
+	/** Les sortes déjà signalées ce jour-là : nom et code, jamais de contenu. */
+	const alerted = new Set<string>();
+	let day: Day | undefined;
 
 	return {
-		async failed(key: string, error: unknown, context: { userId?: string; message: string }) {
+		async failed(error: unknown, context: { userId?: string; message: string }) {
 			const { userId, message } = context;
-			logger.warn({ ...(userId && { userId }), err: describeError(error) }, message);
+			const described = describeError(error);
+			logger.warn({ ...(userId && { userId }), err: described }, message);
 			if (isPassing(error)) {
 				return;
 			}
-			const { name, code } = describeError(error);
-			const kind = `${name}|${String(code)}`;
-			const first = ![...broken.values()].includes(kind);
-			broken.set(key, kind);
-			if (first) {
+			if (day !== dayOf(now())) {
+				day = dayOf(now());
+				alerted.clear();
+			}
+			const kind = `${described.name}|${String(described.code)}`;
+			if (!alerted.has(kind)) {
+				alerted.add(kind);
 				const alert = { source: 'tasks/rappels', error, reference: newReference() };
 				await alerter.alert(alert).catch(() => undefined);
 			}
-		},
-		recovered: (key: string): void => void broken.delete(key),
-		reset: (): void => {
-			broken.clear();
 		}
 	};
 }

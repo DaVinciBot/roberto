@@ -459,7 +459,7 @@ describe('jamais deux fois', () => {
 		await h.tickAt(NINE);
 		await h.minutes(30);
 
-		expect(h.dm().attempts).toHaveLength(3);
+		expect(h.dm().attempts).toHaveLength(2);
 		await expect(sentToday(h)).resolves.toBe(true);
 	});
 
@@ -683,7 +683,7 @@ describe('après une coupure ordinaire', () => {
 		await h.minutes(30);
 
 		expect(h.dm().messages).toHaveLength(1);
-		expect(h.dm().attempts).toHaveLength(3);
+		expect(h.dm().attempts).toHaveLength(2);
 		await expect(sentToday(h)).resolves.toBe(true);
 	});
 
@@ -950,5 +950,222 @@ describe("changement d'heure d'automne", () => {
 		await h.tickAt('2027-10-31T08:00:00Z');
 
 		expect(h.dm().messages).toHaveLength(1);
+	});
+});
+
+type Harness = Awaited<ReturnType<typeof harness>>;
+
+const later = (h: Harness, seconds: number) => {
+	h.clock.now = new Date(h.clock.now.getTime() + seconds * 1000);
+};
+
+/** Le prochain envoi privé à Ada rend sa réponse après ce délai. */
+function slowSend(h: Harness, seconds: number): void {
+	const { send } = h.dm();
+	const real = send.getMockImplementation();
+	if (!real) {
+		throw new Error('envoi sans doublure');
+	}
+	send.mockImplementationOnce(async (payload) => {
+		try {
+			return await real(payload);
+		} finally {
+			later(h, seconds);
+		}
+	});
+}
+
+describe("fenêtre du « nonce » quand l'horloge avance pendant un envoi", () => {
+	const offline = () => Object.assign(new Error('réseau'), { code: 'ENOTFOUND' });
+
+	it("compte depuis le départ de l'envoi, pas depuis son échec", async () => {
+		const h = await harness();
+		h.dm().fail(timeout(), true);
+		h.dm().fail(offline());
+		slowSend(h, 60);
+
+		await h.tickAt(NINE);
+		await h.minutes(30);
+
+		expect(h.dm().messages).toHaveLength(1);
+	});
+
+	it('ne laisse plus partir un essai dont les renvois sortiraient de la fenêtre', async () => {
+		const h = await harness();
+		h.dm().fail(timeout(), true);
+		await h.tickAt(NINE);
+
+		// 110 s et jusqu'à 45 s de renvois : au-delà de 150 s.
+		await h.tickAt('2026-12-28T08:01:50Z');
+
+		expect(h.dm().attempts).toHaveLength(1);
+	});
+
+	it('revérifie la fenêtre après la préparation', async () => {
+		const h = await harness();
+		h.dm().fail(timeout(), true);
+		await h.tickAt(NINE);
+		const held = h.dm().opening.hold();
+		h.clock.now = new Date('2026-12-28T08:01:00Z');
+		const running = h.tick();
+		await settle();
+
+		later(h, 120);
+		held.release();
+		await running;
+
+		expect(h.dm().attempts).toHaveLength(1);
+		expect(h.output()).toContain('envoi incertain, rappel non réessayé');
+	});
+
+	it('la revérifie encore après la note en base', async () => {
+		const h = await harness();
+		h.dm().fail(timeout(), true);
+		await h.tickAt(NINE);
+		const { reminders } = h.repository;
+		const record = reminders.record.bind(reminders);
+		reminders.record = async (...args) => {
+			await record(...args);
+			later(h, 120);
+		};
+
+		await h.minutes(1);
+
+		expect(h.dm().attempts).toHaveLength(1);
+	});
+});
+
+/** Ces pages échouent à chaque lecture, les autres se lisent. */
+function unreadable(h: Harness, ...ids: string[]): () => void {
+	const real = h.store.get.bind(h.store);
+	h.store.get = (id) =>
+		ids.includes(id) ? Promise.reject(new TransientError('Notion')) : real(id);
+	return () => {
+		h.store.get = real;
+	};
+}
+
+const PUT_OFF = 'rappels reportés, Notion ne répond pas';
+
+describe('une page Notion illisible', () => {
+	const served = (h: Harness, id: string) => h.dm(id).messages.map(({ text }) => text);
+
+	it('ne retient ni les autres ni, au bout de 2 heures, la personne concernée', async () => {
+		const h = await harness({ tasks: [adaTask('a'), adaTask('b'), bobTask('c')] });
+		unreadable(h, 'b');
+
+		await h.tickAt(NINE);
+		await h.minutes(1);
+		expect(served(h, BOB.discordId)).toHaveLength(1);
+		expect(served(h, ADA.discordId)).toEqual([]);
+		await h.minutes(118);
+		expect(served(h, ADA.discordId)).toEqual([]);
+		await h.minutes(2);
+
+		expect(served(h, ADA.discordId)).toHaveLength(1);
+		expect(served(h, ADA.discordId)[0]).toContain('datent');
+		expect(served(h, BOB.discordId)[0]).not.toContain('datent');
+	});
+
+	it('partagée par deux personnes, les sert toutes deux au bout de 2 heures', async () => {
+		const shared = adaTask('x', { assigneeIds: [ADA.notionId, BOB.notionId] });
+		const h = await harness({ tasks: [shared] });
+		unreadable(h, 'x');
+
+		await h.tickAt(NINE);
+		await h.minutes(121);
+
+		for (const id of [ADA.discordId, BOB.discordId]) {
+			expect(served(h, id)).toHaveLength(1);
+			expect(served(h, id)[0]).toContain('datent');
+		}
+		expect(h.alert).not.toHaveBeenCalled();
+	});
+
+	it('une panne de toutes les pages se compte depuis son début', async () => {
+		const h = await harness({ tasks: [adaTask('a'), bobTask('c')] });
+		unreadable(h, 'a', 'c');
+
+		await h.tickAt(NINE);
+		await h.minutes(119);
+		expect(served(h, ADA.discordId)).toEqual([]);
+		await h.minutes(2);
+
+		expect(served(h, ADA.discordId)).toHaveLength(1);
+		expect(served(h, BOB.discordId)).toHaveLength(1);
+	});
+
+	it('oublie une panne après un passage sans échec', async () => {
+		const h = await harness({ tasks: [adaTask('a'), bobTask('c')] });
+		await h.repository.settings.saveMember(BOB.discordId, { hour: 13 });
+		const repair = unreadable(h, 'a');
+		await h.tickAt(NINE);
+		repair();
+		await h.minutes(2);
+		unreadable(h, 'c');
+
+		await h.tickAt('2026-12-28T12:00:00Z');
+
+		expect(served(h, BOB.discordId)).toEqual([]);
+	});
+
+	it('journalise une fois par passage reporté, sans titre', async () => {
+		const h = await harness({ tasks: [adaTask('a'), bobTask('c')] });
+		unreadable(h, 'a', 'c');
+
+		await h.tickAt(NINE);
+
+		expect(h.output().split(PUT_OFF)).toHaveLength(2);
+		expect(h.output()).not.toContain('Titre');
+		await h.minutes(1);
+		expect(h.output().split(PUT_OFF)).toHaveLength(3);
+	});
+});
+
+describe('alertes par sorte et par jour', () => {
+	it('ne recommence pas quand deux codes alternent', async () => {
+		const h = await harness();
+		for (let index = 0; index < 20; index += 1) {
+			h.dm().fail(apiError(index % 2 === 0 ? 50013 : 50035, 400));
+		}
+
+		await h.tickAt(NINE);
+		await h.minutes(60);
+
+		expect(h.alert).toHaveBeenCalledTimes(2);
+	});
+
+	it('donne un code au salon inutilisable, pour le distinguer', async () => {
+		const h = await harness({
+			tasks: [adaTask('a', { poleIds: ['pole-tresorerie'] })],
+			board: true,
+			bureau: { destination: 'channel' }
+		});
+		const { channels } = h.guild;
+		await h.tickAt('2026-12-28T07:59:30Z');
+		Object.assign(channels, { fetch: () => Promise.resolve(null) });
+
+		await h.tickAt(NINE);
+
+		expect(h.alert).toHaveBeenCalledWith(
+			expect.objectContaining({
+				error: expect.objectContaining({ code: 'reminder_channel_unusable' }) as unknown
+			})
+		);
+	});
+});
+
+describe('marque des messages privés fermés', () => {
+	it("reste quand la prendre échoue : un signalement d'avant peut la tenir", async () => {
+		const tasks = [adaTask('a', { poleIds: ['pole-tresorerie'] })];
+		const h = await harness({ tasks, board: true });
+		const clear = vi.spyOn(h.repository.dmFailures, 'clear');
+		h.repository.dmFailures.claimNotice = () => Promise.reject(new TransientError('base'));
+		h.dm().fail(apiError(50007));
+
+		await h.tickAt(NINE);
+
+		expect(clear).not.toHaveBeenCalled();
+		expect(h.channel().messages).toEqual([]);
 	});
 });

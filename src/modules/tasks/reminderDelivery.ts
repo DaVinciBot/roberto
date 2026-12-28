@@ -55,7 +55,7 @@ const codeOf = (error: unknown): unknown =>
 async function textChannel(guild: Guild, channelId: string) {
 	const channel = await guild.channels.fetch(channelId);
 	if (!channel?.isTextBased()) {
-		throw new DataError('salon de rappel introuvable');
+		throw new DataError('salon de rappel introuvable', 'reminder_channel_unusable');
 	}
 	return channel;
 }
@@ -83,15 +83,20 @@ async function noticeClosed(
 	};
 	/** Le signalement reste à faire : la prochaine fois le tentera. */
 	const release = () => repository.dmFailures.clear(member.id).catch(warn);
+	let claimed = false;
 	let channel;
 	try {
-		if (!(await repository.dmFailures.claimNotice(member.id))) {
+		claimed = await repository.dmFailures.claimNotice(member.id);
+		if (!claimed) {
 			return;
 		}
 		channel = await textChannel(guild, channelId);
 	} catch (error) {
 		warn(error);
-		await release();
+		// Sans marque prise ici, celle d'un signalement précédent reste.
+		if (claimed) {
+			await release();
+		}
 		return;
 	}
 	try {

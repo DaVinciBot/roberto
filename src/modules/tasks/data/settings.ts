@@ -25,7 +25,7 @@ interface SettingsRow {
 function toDestination(value: string): Destination {
 	const known = DESTINATIONS.find((destination) => destination === value);
 	if (known === undefined) {
-		throw new DataError('destination inconnue en base');
+		throw new DataError('destination inconnue en base', 'unknown_destination');
 	}
 	return known;
 }

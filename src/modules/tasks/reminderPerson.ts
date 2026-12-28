@@ -143,15 +143,13 @@ async function sendOne(
 	const { attempts, delivery, alarm } = deps;
 	const { discordId } = person.account;
 	const { member, destination } = sending;
-	const key = `${discordId}|${destination}`;
 	try {
 		await attempts.deliver({ discordId, day: run.today, destination }, async () => {
 			const post = await delivery.open(run.guild, member, destination);
 			return prepare(deps, run, { person, sending, post });
 		});
-		alarm.recovered(key);
 	} catch (error) {
-		await alarm.failed(key, error, { userId: discordId, message: FAILURE });
+		await alarm.failed(error, { userId: discordId, message: FAILURE });
 	}
 }
 
@@ -176,7 +174,7 @@ async function sendAll(
 	{ person, candidates, asked }: { person: Person; candidates: Task[]; asked: readonly Task[] }
 ): Promise<boolean> {
 	const { discordId, notionId } = person.account;
-	const checked = await run.verify(asked);
+	const checked = await run.verify(discordId, asked);
 	if (!checked) {
 		return false;
 	}

@@ -16,7 +16,7 @@ import { createChecks } from '../reminderChecks.js';
 import { createDayMemory } from '../reminderDay.js';
 import { createDelivery, type DeliveryDeps } from '../reminderDelivery.js';
 import { FAILURE, remind, type PersonDeps } from '../reminderPerson.js';
-import type { TasksRepository } from '../repository.js';
+import type { Account, TasksRepository } from '../repository.js';
 import type { TaskStore } from '../store.js';
 
 export type RemindersDeps = DeliveryDeps &
@@ -44,14 +44,15 @@ function createPass(engine: Engine, checks: ReturnType<typeof createChecks>) {
 		if (day !== today) {
 			day = today;
 			attempts.reset();
-			alarm.reset();
 			checks.reset();
 			memory.reset();
 		}
 		const run = { guild, bureau, today, verify: checks.pass() };
 		const accounts = await repository.accounts.list();
 		memory.keep(accounts);
-		for (const account of accounts) {
+		// Qui avait une page illisible passe après les autres, pour ne pas les retenir.
+		const last = ({ discordId }: Account) => Number(checks.isSuspect(discordId));
+		for (const account of [...accounts].sort((one, other) => last(one) - last(other))) {
 			// Minuit passé, le passage suivant repart du nouveau jour.
 			if (engine.isClosed() || dayOf(now()) !== today) {
 				return;
@@ -63,10 +64,9 @@ function createPass(engine: Engine, checks: ReturnType<typeof createChecks>) {
 			}
 			try {
 				await remind(engine, run, account);
-				alarm.recovered(discordId);
 			} catch (error) {
 				attempts.holds.failed(discordId);
-				await alarm.failed(discordId, error, { userId: discordId, message: FAILURE });
+				await alarm.failed(error, { userId: discordId, message: FAILURE });
 			}
 		}
 	};
@@ -117,9 +117,8 @@ export function createReminders(deps: RemindersDeps) {
 		}
 		try {
 			await pass(guild);
-			alarm.recovered('passage');
 		} catch (error) {
-			await alarm.failed('passage', error, { message: 'tâches : rappels non préparés' });
+			await alarm.failed(error, { message: 'tâches : rappels non préparés' });
 		}
 	}
 

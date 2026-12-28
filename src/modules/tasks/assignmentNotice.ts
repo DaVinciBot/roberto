@@ -67,15 +67,13 @@ export async function sendNotices(deps: NoticeDeps, assignment: Assignment): Pro
 			if (discordId === undefined || discordId === actorId) {
 				continue;
 			}
-			const key = `avis|${discordId}`;
 			try {
 				await notify(deps, assignment, { discordId, bureau });
-				alarm.recovered(key);
 			} catch (error) {
-				await alarm.failed(key, error, { userId: discordId, message });
+				await alarm.failed(error, { userId: discordId, message });
 			}
 		}
 	} catch (error) {
-		await alarm.failed('avis', error, { message });
+		await alarm.failed(error, { message });
 	}
 }

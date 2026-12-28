@@ -1,7 +1,7 @@
 /*
  * Jamais deux fois : l'envoi est noté en base avant de partir, puis corrigé si Discord le refuse.
  * Un arrêt brutal entre les deux fait perdre ce rappel, mais ne le double pas. Un envoi dont le
- * sort est inconnu le reste : seuls quelques essais de même « nonce », aussitôt, sont permis.
+ * sort est inconnu le reste : un nouvel essai de même « nonce » n'est permis qu'aussitôt.
  */
 
 import type { Logger } from '../../core/logger.js';
@@ -19,7 +19,8 @@ const EARLY_MS = 5_000;
 const MAX_DELAY_MINUTES = 15;
 /** Discord ne reconnaît un « nonce » que quelques minutes. */
 const NONCE_WINDOW_MS = 150_000;
-const UNSURE_TRIES = 3;
+/** `@discordjs/rest` renvoie 3 fois, à 15 s d'écart : le dernier départ suit le premier de 45 s. */
+const RESEND_MS = 45_000;
 const ABANDONED = 'tâches : envoi incertain, rappel non réessayé';
 
 export interface Slot {
@@ -37,8 +38,8 @@ export type Prepare = () => Promise<(() => Promise<void>) | undefined>;
 interface Hold {
 	readonly nextAt: number;
 	readonly failures: number;
-	/** Le premier essai dont le sort est inconnu, et le nombre de ceux-là. */
-	readonly unsure?: { readonly since: number; readonly tries: number };
+	/** Le départ du premier envoi dont le sort est inconnu. */
+	readonly unsureSince?: number;
 }
 
 interface AttemptsDeps {
@@ -61,18 +62,18 @@ function createHolds(now: () => Date) {
 		failed(key: string): void {
 			const held = holds.get(key);
 			const failures = (held?.failures ?? 0) + 1;
-			const unsure = held?.unsure;
-			const minutes = unsure ? 1 : Math.min(2 ** (failures - 1), MAX_DELAY_MINUTES);
-			holds.set(key, { failures, nextAt: after(minutes), ...(unsure && { unsure }) });
+			const unsureSince = held?.unsureSince;
+			const minutes =
+				unsureSince === undefined ? Math.min(2 ** (failures - 1), MAX_DELAY_MINUTES) : 1;
+			const nextAt = after(minutes);
+			holds.set(key, { failures, nextAt, ...(unsureSince !== undefined && { unsureSince }) });
 		},
-		/** Rend le nombre d'envois au sort inconnu. */
-		unsure(key: string): number {
+		/** Un envoi parti à `startedAt` a peut-être abouti : l'essai suivant vient sans attendre. */
+		unsure(key: string, startedAt: number): void {
 			const held = holds.get(key);
-			const since = held?.unsure?.since ?? now().getTime();
-			const tries = (held?.unsure?.tries ?? 0) + 1;
-			const failures = held?.failures ?? 0;
-			holds.set(key, { failures, nextAt: after(1), unsure: { since, tries } });
-			return tries;
+			const unsureSince = held?.unsureSince ?? startedAt;
+			const nextAt = startedAt + MINUTE_MS - EARLY_MS;
+			holds.set(key, { failures: held?.failures ?? 0, nextAt, unsureSince });
 		},
 		/** Rien avant ce délai, sans le compter comme un échec. */
 		wait: (key: string, minutes: number): void =>
@@ -102,16 +103,24 @@ function abandon(deps: AttemptsDeps, memory: Memory, slot: Slot): void {
 	deps.logger.warn({ userId: slot.discordId }, ABANDONED);
 }
 
+/** Abandonne un envoi incertain dont un nouvel essai pourrait sortir de la fenêtre. */
+function tooLate(deps: AttemptsDeps, memory: Memory, slot: Slot): boolean {
+	const since = memory.holds.get(keyOf(slot))?.unsureSince;
+	const late = since !== undefined && deps.now().getTime() - since + RESEND_MS > NONCE_WINDOW_MS;
+	if (late) {
+		abandon(deps, memory, slot);
+	}
+	return late;
+}
+
 async function stateOf(deps: AttemptsDeps, memory: Memory, slot: Slot): Promise<State> {
 	const { holds, done } = memory;
 	const key = keyOf(slot);
 	if (done.has(key)) {
 		return 'done';
 	}
-	const held = holds.get(key);
-	if (held) {
-		if (held.unsure && deps.now().getTime() - held.unsure.since > NONCE_WINDOW_MS) {
-			abandon(deps, memory, slot);
+	if (holds.get(key)) {
+		if (tooLate(deps, memory, slot)) {
 			return 'done';
 		}
 		// Pas parti, ou peut-être : la base, notée avant l'envoi, ne fait plus foi.
@@ -139,18 +148,16 @@ async function noteUnsent({ reminders }: AttemptsDeps, memory: Memory, slot: Slo
 async function postFailed(
 	deps: AttemptsDeps,
 	memory: Memory,
-	{ slot, error }: { slot: Slot; error: unknown }
+	{ slot, error, startedAt }: { slot: Slot; error: unknown; startedAt: number }
 ): Promise<void> {
 	const key = keyOf(slot);
 	// Après une réponse perdue, même un refus ne dit rien du premier essai.
-	if (isCertain(error) && !memory.holds.get(key)?.unsure) {
+	if (isCertain(error) && memory.holds.get(key)?.unsureSince === undefined) {
 		memory.holds.failed(key);
 		await noteUnsent(deps, memory, slot);
 		return;
 	}
-	if (memory.holds.unsure(key) >= UNSURE_TRIES) {
-		abandon(deps, memory, slot);
-	}
+	memory.holds.unsure(key, startedAt);
 }
 
 /** Prépare, note, envoie, et corrige la note si rien n'est parti. Relance l'erreur. */
@@ -163,7 +170,8 @@ async function attempt(
 	let post: (() => Promise<void>) | undefined;
 	try {
 		post = await prepare();
-		if (!post) {
+		// La préparation a pu durer au-delà de la fenêtre.
+		if (!post || tooLate(deps, memory, slot)) {
 			return;
 		}
 	} catch (error) {
@@ -175,16 +183,21 @@ async function attempt(
 	} catch (error) {
 		memory.holds.failed(key);
 		// La réponse a pu se perdre après l'écriture.
-		if (!memory.holds.get(key)?.unsure) {
+		if (memory.holds.get(key)?.unsureSince === undefined) {
 			await noteUnsent(deps, memory, slot);
 		}
 		throw error;
 	}
 	memory.unsent.delete(key);
+	// La note aussi prend du temps ; pour un envoi incertain, la base dit déjà « sent ».
+	if (tooLate(deps, memory, slot)) {
+		return;
+	}
+	const startedAt = deps.now().getTime();
 	try {
 		await post();
 	} catch (error) {
-		await postFailed(deps, memory, { slot, error });
+		await postFailed(deps, memory, { slot, error, startedAt });
 		throw error;
 	}
 	settle(memory, key);

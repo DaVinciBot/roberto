@@ -1,9 +1,10 @@
 /*
- * Avant l'envoi, les tâches sont relues dans Notion. Notion en panne : plus de lecture de tout le
- * passage, on attend, puis 2 heures après le début de la panne le cache part avec son heure.
+ * Avant l'envoi, les tâches sont relues dans Notion. Après un échec passager, plus de lecture de
+ * tout le passage ; 2 heures après le plus ancien échec en cours, le cache part avec son heure.
  */
 
-import { TransientError } from '../../core/errors.js';
+import { describeError, TransientError } from '../../core/errors.js';
+import type { Logger } from '../../core/logger.js';
 import type { TaskCache } from './cache.js';
 import type { Task } from './domain/task.js';
 import type { TaskStore } from './store.js';
@@ -21,6 +22,7 @@ interface ChecksDeps {
 	readonly store: Pick<TaskStore, 'get'>;
 	readonly cache: Pick<TaskCache, 'remove' | 'updatedAt'>;
 	readonly now: () => Date;
+	readonly logger: Logger;
 }
 
 const STOPPED = Symbol('arrêt');
@@ -57,9 +59,16 @@ function createShutdown() {
 }
 
 interface Outage {
-	/** Le début de la panne de Notion, commun à tout le monde. */
-	since: number | undefined;
+	/** Par page en échec, le premier. Une réussite la retire, un passage sans échec les vide. */
+	readonly pages: Map<string, number>;
+	/** Les personnes dont une page a échoué à leur dernière lecture. */
+	readonly suspects: Set<string>;
+	/** Le passage en cours a eu un échec. */
+	failed: boolean;
 }
+
+/** Une lecture que la panne du passage empêche de tenter. */
+const PUT_OFF = Symbol('reportée');
 
 /** Les lectures d'un passage : partagées, et aucune de plus après une panne. */
 function createReads({ store, now }: ChecksDeps, outage: Outage) {
@@ -69,48 +78,83 @@ function createReads({ store, now }: ChecksDeps, outage: Outage) {
 	async function fetch(id: string): Promise<Task | undefined> {
 		try {
 			const task = await store.get(id);
-			outage.since = undefined;
+			outage.pages.delete(id);
 			return task;
 		} catch (error) {
 			if (error instanceof TransientError) {
 				down = error;
-				outage.since ??= now().getTime();
+				outage.failed = true;
+				outage.pages.set(id, outage.pages.get(id) ?? now().getTime());
 			}
 			throw error;
 		}
 	}
 
-	return (id: string): Promise<Task | undefined> => {
-		const known = reads.get(id);
-		if (known) {
-			return known;
+	return {
+		/** Une page partagée déjà en échec échoue aussi pour qui la demande ensuite. */
+		read(id: string): Promise<Task | undefined> | typeof PUT_OFF {
+			const known = reads.get(id);
+			if (known) {
+				return known;
+			}
+			if (down) {
+				return PUT_OFF;
+			}
+			const next = fetch(id);
+			reads.set(id, next);
+			return next;
+		},
+		/** La panne du passage, s'il y en a une. */
+		failure: (): TransientError | undefined => down
+	};
+}
+
+/** Le cache daté après 2 heures ; sinon rien, et une ligne au journal par passage. */
+function createFallback(
+	{ cache, now, logger }: ChecksDeps,
+	outage: Outage,
+	failure: () => TransientError | undefined
+) {
+	let warned = false;
+	return (candidates: readonly Task[]): Checked | undefined => {
+		const oldest = Math.min(now().getTime(), ...outage.pages.values());
+		if (now().getTime() - oldest >= PATIENCE_MS) {
+			return { tasks: candidates, stale: cache.updatedAt };
 		}
-		if (down) {
-			return Promise.reject(down);
+		if (!warned) {
+			warned = true;
+			const err = describeError(failure());
+			logger.warn({ err }, 'tâches : rappels reportés, Notion ne répond pas');
 		}
-		const next = fetch(id);
-		reads.set(id, next);
-		return next;
+		return undefined;
 	};
 }
 
 export function createChecks(deps: ChecksDeps) {
-	const { cache, now } = deps;
-	const outage: Outage = { since: undefined };
+	const { cache } = deps;
+	const outage: Outage = { pages: new Map(), suspects: new Set(), failed: false };
 	const shutdown = createShutdown();
 
 	/** Un passage : une tâche partagée n'est relue qu'une fois. */
 	function pass() {
-		const read = createReads(deps, outage);
+		if (!outage.failed) {
+			outage.pages.clear();
+		}
+		outage.failed = false;
+		const reads = createReads(deps, outage);
+		const without = createFallback(deps, outage, reads.failure);
 
 		/** Rien tant qu'il faut attendre Notion, ou dès que l'arrêt commence. */
-		return async (candidates: readonly Task[]): Promise<Checked | undefined> => {
+		return async (discordId: string, candidates: readonly Task[]): Promise<Checked | undefined> => {
 			const tasks: Task[] = [];
 			try {
 				for (const { id } of candidates) {
-					const task = await shutdown.unless(() => read(id));
+					const task = await shutdown.unless(async () => reads.read(id));
 					if (task === STOPPED) {
 						return undefined;
+					}
+					if (task === PUT_OFF) {
+						return without(candidates);
 					}
 					if (task) {
 						tasks.push(task);
@@ -119,13 +163,14 @@ export function createChecks(deps: ChecksDeps) {
 						cache.remove(id);
 					}
 				}
+				outage.suspects.delete(discordId);
 				return { tasks };
 			} catch (error) {
 				if (!(error instanceof TransientError)) {
 					throw error;
 				}
-				const waited = now().getTime() - (outage.since ?? now().getTime());
-				return waited < PATIENCE_MS ? undefined : { tasks: candidates, stale: cache.updatedAt };
+				outage.suspects.add(discordId);
+				return without(candidates);
 			}
 		};
 	}
@@ -133,9 +178,11 @@ export function createChecks(deps: ChecksDeps) {
 	return {
 		pass,
 		stop: shutdown.stop,
+		isSuspect: (discordId: string): boolean => outage.suspects.has(discordId),
 		/** Un nouveau jour : la patience repart de zéro. */
 		reset: (): void => {
-			outage.since = undefined;
+			outage.pages.clear();
+			outage.suspects.clear();
 		}
 	};
 }
