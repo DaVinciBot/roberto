@@ -39,7 +39,10 @@ export interface TaskStore {
 	get(id: string): Promise<Task | undefined>;
 	/** Texte brut, 1000 caractères au plus. */
 	getDescription(id: string): Promise<string>;
-	/** Jamais relancée seule : après une `TransientError`, la tâche existe peut-être. */
+	/**
+	 * Jamais relancée seule : après une `TransientError`, la tâche existe peut-être. Une
+	 * `DataError` de code `created_unreadable` dit qu'elle existe, mais n'a pas pu être relue.
+	 */
 	create(task: NewTask): Promise<Task>;
 	update(id: string, changes: TaskChanges): Promise<Task>;
 	listPoles(): Promise<Named[]>;

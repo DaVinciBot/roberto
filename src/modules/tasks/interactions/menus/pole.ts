@@ -27,8 +27,10 @@ async function execute(
 	await interaction.deferUpdate();
 	let updated;
 	try {
-		const poleIds = [...new Set([...task.poleIds, pole.id])];
-		updated = await service.update(interaction.user.id, pageId, { poleIds });
+		// Calculé sur la tâche relue : un pôle ajouté entre-temps reste.
+		updated = await service.update(interaction.user.id, pageId, ({ poleIds }) => ({
+			poleIds: [...new Set([...poleIds, pole.id])]
+		}));
 	} catch (error) {
 		if (!(error instanceof TaskGoneError)) {
 			throw error;

@@ -253,5 +253,6 @@ describe('modifier', () => {
 
 		expect(h.updates()).toEqual([{ title: 'Une fois' }]);
 		expect(again.content).toContain("n'est plus disponible");
+		expect(again.content).not.toMatch(/envoyée|15 minutes/);
 	});
 });

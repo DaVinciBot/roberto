@@ -15,7 +15,7 @@ import {
 	type MessageContextMenuCommandInteraction,
 	type ModalSubmitInteraction
 } from 'discord.js';
-import { describeError, TransientError } from '../../core/errors.js';
+import { DataError, describeError, TransientError } from '../../core/errors.js';
 import type { Translate, TranslationKey } from '../../core/i18n.js';
 import type { Logger } from '../../core/logger.js';
 import { replyPrivately } from '../../discord/replies.js';
@@ -27,6 +27,9 @@ import { checkDraft, type Checked, type Draft, type Drafts } from './drafts.js';
 import type { TaskService } from './service.js';
 import { confirmation } from './views/confirmation.js';
 import { createForm } from './views/forms.js';
+
+/** Le code de la `DataError` de `TaskStore.create` quand la page existe malgré tout. */
+const CREATED_UNREADABLE = 'created_unreadable';
 
 export interface CreationDeps {
 	readonly service: TaskService;
@@ -89,6 +92,34 @@ export function refusal(
 	].join('\n');
 }
 
+/**
+ * Dit pourquoi la tâche n'est pas confirmée. La saisie est rendue, sauf si la page
+ * existe déjà : la recréer ferait un doublon.
+ */
+async function replyUncreated(
+	deps: CreationDeps,
+	interaction: Answered,
+	{ error, draft }: { error: unknown; draft: Draft },
+	t: Translate
+): Promise<void> {
+	const { logger } = deps;
+	const err = describeError(error);
+	if (error instanceof TransientError) {
+		logger.warn({ err }, 'tâches : création sans réponse de Notion');
+		await replyWithRetry(deps, interaction, { text: t('tasks:create.noAnswer'), draft }, t);
+		return;
+	}
+	if (!(error instanceof DataError)) {
+		throw error;
+	}
+	logger.error({ err }, 'tâches : création en échec dans Notion');
+	if (error.code === CREATED_UNREADABLE) {
+		await replyPrivately(interaction, t('tasks:create.unreadable'));
+		return;
+	}
+	await replyWithRetry(deps, interaction, { text: t('tasks:create.refused'), draft }, t);
+}
+
 /** L'interaction est déjà différée en privé. `note` complète la confirmation. */
 export async function createFromDraft(
 	deps: CreationDeps,
@@ -96,7 +127,7 @@ export async function createFromDraft(
 	draft: Draft,
 	{ t, note }: { t: Translate; note?: string }
 ): Promise<void> {
-	const { accounts, cache, service, logger, now } = deps;
+	const { accounts, cache, service, now } = deps;
 	const checked = checkDraft(draft, accounts, dayOf(now()));
 	if (!checked.ok) {
 		await replyWithRetry(deps, interaction, { text: refusal(checked, t), draft }, t);
@@ -108,11 +139,7 @@ export async function createFromDraft(
 		// Jamais relancée seule : la tâche existe peut-être.
 		task = await service.create(interaction.user.id, { ...checked.task, poleIds });
 	} catch (error) {
-		if (!(error instanceof TransientError)) {
-			throw error;
-		}
-		logger.warn({ err: describeError(error) }, 'tâches : création sans réponse de Notion');
-		await replyWithRetry(deps, interaction, { text: t('tasks:create.noAnswer'), draft }, t);
+		await replyUncreated(deps, interaction, { error, draft }, t);
 		return;
 	}
 	const context = { accounts, members: cache.members(), poles: cache.poles() };

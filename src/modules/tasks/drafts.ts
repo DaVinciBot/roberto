@@ -48,7 +48,10 @@ export interface Drafts {
 	save(ownerId: string, draft: Draft): string;
 	/** Une seule fois, à son auteur, dans les 15 minutes. */
 	take(ownerId: string, key: string): Draft | undefined;
-	/** Comme `take`, sans consommer : rouvrir un formulaire ne doit rien perdre. */
+	/**
+	 * Comme `take`, sans consommer : rouvrir un formulaire ne doit rien perdre. Les
+	 * 15 minutes repartent, sinon un envoi tardif perdrait ce que le formulaire ne montre pas.
+	 */
 	read(ownerId: string, key: string): Draft | undefined;
 }
 
@@ -72,26 +75,38 @@ export function createDrafts({ now }: { readonly now: () => Date }): Drafts {
 		}
 	}
 
-	function read(ownerId: string, key: string): Draft | undefined {
+	function owned(ownerId: string, key: string): Draft | undefined {
 		purge();
 		const entry = entries.get(key);
 		return entry?.ownerId === ownerId ? entry.draft : undefined;
 	}
 
+	/** Remis en dernier : le plus ancien reste le premier à partir. */
+	function keep(key: string, ownerId: string, draft: Draft): void {
+		entries.delete(key);
+		entries.set(key, { ownerId, draft, expiresAt: now().getTime() + TTL_MS });
+	}
+
 	return {
-		read,
+		read(ownerId, key) {
+			const draft = owned(ownerId, key);
+			if (draft) {
+				keep(key, ownerId, draft);
+			}
+			return draft;
+		},
 		save(ownerId, draft) {
 			purge();
-			const owned = [...entries].filter(([, entry]) => entry.ownerId === ownerId);
-			for (const [key] of owned.slice(0, Math.max(0, owned.length - MAX_PER_OWNER + 1))) {
+			const theirs = [...entries].filter(([, entry]) => entry.ownerId === ownerId);
+			for (const [key] of theirs.slice(0, Math.max(0, theirs.length - MAX_PER_OWNER + 1))) {
 				entries.delete(key);
 			}
 			const key = randomBytes(12).toString('base64url');
-			entries.set(key, { ownerId, draft, expiresAt: now().getTime() + TTL_MS });
+			keep(key, ownerId, draft);
 			return key;
 		},
 		take(ownerId, key) {
-			const draft = read(ownerId, key);
+			const draft = owned(ownerId, key);
 			if (draft) {
 				entries.delete(key);
 			}

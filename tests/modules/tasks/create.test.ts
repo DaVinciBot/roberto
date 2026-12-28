@@ -92,12 +92,11 @@ describe('/tache', () => {
 		]);
 	});
 
-	it('garde les pôles donnés entre-temps à la tâche', async () => {
+	it('garde les pôles donnés entre-temps à la tâche, même pas encore relus', async () => {
 		const h = await createCreateHarness();
 		await h.slash({ titre: 'Sans pôle' }, PLAIN_CHANNEL);
 		h.store.edit('new-1', { poleIds: [OTHER_POLE.id] });
-		await h.sync();
-
+		// Le cache ne l'a pas encore lu : seule la relecture du service le voit.
 		await h.choose('tasks:pole:new-1', POLE.id);
 		expect(h.store.calls.at(-1)).toMatchObject({
 			args: ['new-1', { poleIds: [OTHER_POLE.id, POLE.id] }]
@@ -247,7 +246,7 @@ describe('saisie à corriger', () => {
 
 		const sent = last(await h.submit(shownModal(button), { title: 'Longue saisie' }));
 		expect(h.created()).toEqual([]);
-		expect(sent.content).toContain('a expiré');
+		expect(sent.content).toContain("n'est plus disponible");
 		const retry = await h.click(idOf(sent, RETRY));
 		expect(prefilled(shownModal(retry))).toMatchObject({ title: 'Longue saisie' });
 	});

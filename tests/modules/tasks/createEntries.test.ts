@@ -1,13 +1,14 @@
 /* Les autres entrées de la création : le bouton d'un tableau et le menu d'un message. */
 
 import { describe, expect, it } from 'vitest';
-import { TransientError } from '../../../src/core/errors.js';
+import { DataError, TransientError } from '../../../src/core/errors.js';
 import { OTHER_POLE, POLE } from '../../support/boards.js';
 import {
 	createCreateHarness,
 	idOf,
 	last,
 	NAMED_CHANNEL,
+	OTHER,
 	PLAIN_CHANNEL,
 	prefilled,
 	shownModal
@@ -91,15 +92,23 @@ describe('« Créer une tâche » sur un message', () => {
 		expect(h.created()).toEqual([expect.objectContaining({ poleIds: [POLE.id] })]);
 	});
 
-	it("n'écrit ni le titre ni le message dans les journaux", async () => {
+	it("n'écrit ni le titre, ni le message, ni un nom dans les journaux", async () => {
 		const h = await createCreateHarness();
+		// Des noms reconnaissables, repris à la lecture complète du lendemain.
+		h.store.directory.members[0] = { id: 'notion-ada', name: 'MEMBRE-SECRET' };
+		h.store.directory.poles[0] = { id: POLE.id, name: 'POLE-SECRET' };
+		h.clock.now = new Date('2026-12-24T12:00:00Z');
+		await h.job('sync');
 		const fake = await h.onMessage({ content: 'TITRE-SECRET\nMESSAGE-SECRET' });
 		h.store.fail('create', new TransientError('TITRE-SECRET MESSAGE-SECRET'));
 		const failed = await h.submit(shownModal(fake), { description: 'DESCRIPTION-SECRETE' });
 		const retry = await h.click(idOf(last(failed), RETRY));
 		h.store.fail('create', new Error('TITRE-SECRET DESCRIPTION-SECRETE'));
 		await h.submit(shownModal(retry));
-		await h.slash({ titre: 'TITRE-SECRET' });
+		h.store.fail('create', new DataError('TITRE-SECRET MEMBRE-SECRET', 'validation_error'));
+		await h.slash({ titre: 'TITRE-SECRET', assigne: OTHER });
+		const done = await h.slash({ titre: 'TITRE-SECRET', assigne: OTHER, pole: POLE.id });
+		expect(last(done).content).toContain('POLE-SECRET');
 
 		const traces = `${h.output()}${JSON.stringify([h.entries, h.alert.mock.calls])}`;
 		expect(h.output()).toContain('interaction en échec');

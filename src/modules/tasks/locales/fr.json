@@ -114,8 +114,10 @@
 		"kept": "Rien n'est créé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
 		"noAnswer": "Notion ne répond pas. La tâche existe peut-être déjà : regarde avec `/taches` ou dans Notion avant de réessayer. Ta saisie est gardée 15 minutes.",
 		"retry": "Réessayer",
-		"gone": "Cette saisie n'est plus disponible : elle a déjà été envoyée, ou plus de 15 minutes ont passé. Si la tâche n'a pas été créée, recommence.",
-		"expiredForm": "Ce formulaire a expiré ou a déjà été envoyé : vérifie que la tâche n'existe pas. Ta saisie est gardée, mais ni le pôle ni le lien du message d'origine."
+		"gone": "Cette saisie n'est plus disponible. Vérifie dans Notion ce qui a été enregistré, puis recommence si besoin.",
+		"expiredForm": "La saisie de départ de ce formulaire n'est plus disponible : vérifie que la tâche n'existe pas déjà. Ta saisie est gardée, mais ni le pôle ni le lien du message d'origine.",
+		"refused": "Notion a refusé la tâche : elle n'est pas créée. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"unreadable": "La tâche est créée, mais je n'arrive pas à la relire. Vérifie-la dans Notion et ne la recrée pas."
 	},
 	"pole": {
 		"gone": "Cette tâche n'existe plus.",
@@ -191,6 +193,6 @@
 		"unchanged": "Rien n'a changé : je n'ai rien écrit.",
 		"kept": "Rien n'est changé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
 		"noAnswer": "Notion ne répond pas. La modification n'est peut-être pas enregistrée : regarde la fiche avant de réessayer. Ta saisie est gardée 15 minutes.",
-		"lost": "Cette saisie n'est plus disponible : elle a déjà été envoyée, ou plus de 15 minutes ont passé. Ouvre la fiche de la tâche et recommence si besoin."
+		"lost": "Cette saisie n'est plus disponible. Ouvre la fiche de la tâche, vérifie ce qui a été enregistré, puis recommence si besoin."
 	}
 }

@@ -152,7 +152,12 @@ export function createNotionStore(config: Sources, deps: Deps): TaskStore {
 					children: paragraphs(task.description, task.sourceUrl)
 				})
 			);
-			return written(page);
+			try {
+				return await written(page);
+			} catch {
+				// La page existe : l'erreur ne doit pas passer pour un refus de la créer.
+				throw new DataError('tâche créée mais illisible', 'created_unreadable');
+			}
 		},
 
 		async update(id, changes) {

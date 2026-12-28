@@ -90,6 +90,22 @@ describe('brouillons', () => {
 		]);
 		expect(drafts.take('autre', other)).toBeDefined();
 	});
+
+	it('redonne 15 minutes à la saisie que son auteur rouvre, à lui seul', () => {
+		const time = clock();
+		const drafts = createDrafts({ now: time.now });
+		const draft = { title: 'Titre', assigneeDiscordIds: [], dueText: '', poleIds: [] };
+		const key = drafts.save('1', draft);
+		const other = drafts.save('1', draft);
+
+		time.pass(14 * MINUTE);
+		drafts.read('1', key);
+		drafts.read('2', other);
+		time.pass(2 * MINUTE);
+
+		expect(drafts.take('1', key)).toEqual(draft);
+		expect(drafts.take('1', other)).toBeUndefined();
+	});
 });
 
 describe('vérification', () => {

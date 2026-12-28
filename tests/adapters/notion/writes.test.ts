@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { TransientError } from '../../../src/core/errors.js';
-import { fakeId } from '../../support/fakeNotion.js';
+import { DataError, TransientError } from '../../../src/core/errors.js';
+import { fakeId, type FakeNotion } from '../../support/fakeNotion.js';
 import { setup } from './support.js';
 
 const LINK = 'https://discord.example.test/channels/1/2/3';
 const task = { title: 'Nouvelle', assigneeIds: [], poleIds: [] };
+
+type Properties = Record<string, object>;
 
 describe('create', () => {
 	it('crée la page avec ses champs et rend la tâche', async () => {
@@ -57,6 +59,42 @@ describe('create', () => {
 		await expect(store.create(task)).rejects.toBeInstanceOf(TransientError);
 		expect(notion.requests).toHaveLength(1);
 		expect(sleep).not.toHaveBeenCalled();
+	});
+});
+
+describe('create, page créée mais illisible', () => {
+	/** Retouche la réponse de la création, une fois la page écrite. */
+	function altered(change: (properties: Properties, fake: FakeNotion) => void) {
+		const context: ReturnType<typeof setup> = setup(async (input, init) => {
+			const response = await context.notion.fetch(input, init);
+			const url = input instanceof Request ? input.url : input.toString();
+			if (!url.endsWith('/v1/pages')) {
+				return response;
+			}
+			const page = (await response.json()) as { properties: Properties };
+			change(page.properties, context.notion);
+			return new Response(JSON.stringify(page), response);
+		});
+		return context;
+	}
+
+	it.each<[string, (properties: Properties, fake: FakeNotion) => void]>([
+		['un statut inconnu', (properties) => Object.assign(properties.Status ?? {}, { status: null })],
+		[
+			"la suite d'un champ injoignable",
+			(properties, fake) => {
+				Object.assign(properties.Project ?? {}, { has_more: true });
+				fake.fail({ status: 503 }, { status: 503 }, { status: 503 });
+			}
+		]
+	])('le dit après %s', async (_, change) => {
+		const { notion, store } = altered(change);
+
+		const error: unknown = await store.create(task).catch((thrown: unknown) => thrown);
+
+		expect(error).toBeInstanceOf(DataError);
+		expect(error).toMatchObject({ code: 'created_unreadable' });
+		expect(notion.state.pages.size).toBe(1);
 	});
 });
 
