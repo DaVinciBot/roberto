@@ -5,8 +5,11 @@
 
 import {
 	Client,
+	embedLength,
 	Message,
 	type ActionRowBuilder,
+	type APIEmbed,
+	type EmbedBuilder,
 	type MessageActionRowComponentBuilder,
 	type ModalBuilder
 } from 'discord.js';
@@ -41,30 +44,67 @@ export interface Sent {
 	readonly content: string;
 	readonly allowedMentions: unknown;
 	readonly components: readonly Component[];
+	readonly embeds: readonly APIEmbed[];
 }
 
 export interface Component {
 	readonly custom_id: string;
 	readonly label?: string;
-	readonly options?: readonly { readonly value: string; readonly label: string }[];
+	readonly url?: string;
+	readonly disabled?: boolean;
+	readonly options?: readonly {
+		readonly value: string;
+		readonly label: string;
+		readonly description?: string;
+		readonly default?: boolean;
+	}[];
 }
 
 interface Raw {
 	readonly content?: string;
 	readonly allowedMentions?: unknown;
 	readonly components?: readonly ActionRowBuilder<MessageActionRowComponentBuilder>[];
+	readonly embeds?: readonly EmbedBuilder[];
 }
 
-function read({ content = '', allowedMentions, components = [] }: Raw): Sent {
-	const rows = components.map((row) => row.toJSON() as unknown as { components: Component[] });
-	return { content, allowedMentions, components: rows.flatMap((row) => row.components) };
+/** Ce que Discord refuse d'un message et que discord.js ne vérifie pas. */
+function accepted({ content, components, embeds }: Sent, rows: readonly Component[][]): void {
+	const ids = components.flatMap(({ custom_id }) => (custom_id ? [custom_id] : []));
+	const problems = {
+		'plus de 2000 caractères': content.length > 2000,
+		'plus de 5 rangées': rows.length > 5,
+		'rangée de plus de 5 composants': rows.some((row) => row.length > 5),
+		'menu accompagné': rows.some((row) => row.length > 1 && row.some((one) => one.options)),
+		'identifiant en double': new Set(ids).size !== ids.length,
+		'identifiant de plus de 100 caractères': ids.some((id) => id.length > 100),
+		'encadrés de plus de 6000 caractères':
+			embeds.reduce((total, embed) => total + embedLength(embed), 0) > 6000
+	};
+	const found = Object.entries(problems).filter(([, failed]) => failed);
+	if (found.length > 0) {
+		throw new Error(`message refusé par Discord : ${found.map(([name]) => name).join(', ')}`);
+	}
+}
+
+function read({ content = '', allowedMentions, components = [], embeds = [] }: Raw): Sent {
+	const rows = components.map(
+		(row) => (row.toJSON() as unknown as { components: Component[] }).components
+	);
+	const sent = {
+		content,
+		allowedMentions,
+		components: rows.flat(),
+		embeds: embeds.map((embed) => embed.toJSON())
+	};
+	accepted(sent, rows);
+	return sent;
 }
 
 type Fake = ReturnType<typeof fakeInteraction>;
 
 /** Le dernier message envoyé ou modifié. */
 export function last(fake: Fake): Sent {
-	const calls = [fake.reply, fake.followUp, fake.editReply].flatMap((mock) =>
+	const calls = [fake.reply, fake.followUp, fake.editReply, fake.update].flatMap((mock) =>
 		mock.mock.calls.map((call, index) => ({
 			message: call[0] as Raw,
 			order: mock.mock.invocationCallOrder[index] ?? 0
@@ -185,11 +225,19 @@ function routed(boards: ReturnType<typeof createBoardsHarness>) {
 	return { route, output: () => `${boards.output()}${output()}` };
 }
 
-export async function createCreateHarness(options: HarnessOptions = {}) {
+export type CreateOptions = HarnessOptions & {
+	/** Des comptes associés avant le démarrage, en plus d'`OTHER`. */
+	readonly accounts?: readonly { readonly discordId: string; readonly notionId: string }[];
+};
+
+export async function createCreateHarness(options: CreateOptions = {}) {
 	const boards = createBoardsHarness(options);
 	boards.clock.now = TODAY;
 	boards.store.directory.members.push({ id: 'notion-ada', name: 'Ada' });
 	await boards.repository.accounts.link({ discordId: OTHER, notionId: 'notion-ada' });
+	for (const account of options.accounts ?? []) {
+		await boards.repository.accounts.link(account);
+	}
 	await boards.start();
 	const channel = boards.add(BOARD_CHANNEL);
 	await boards.run('installer', { channel, pole: POLE.id });

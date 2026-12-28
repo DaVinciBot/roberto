@@ -415,3 +415,27 @@ describe('réponse de Notion plus ancienne que la relecture', () => {
 		expect(h.completions.forget).not.toHaveBeenCalled();
 	});
 });
+
+describe('modification calculée sur la tâche relue', () => {
+	it('reçoit la tâche telle que Notion la donne', async () => {
+		const h = createTasksHarness([task('a', { assigneeIds: ['un'] })]);
+		await h.cache.load();
+		h.store.edit('a', { assigneeIds: ['un', 'deux'] });
+
+		await h.service.update('1', 'a', (current) => ({
+			assigneeIds: [...current.assigneeIds, 'trois']
+		}));
+
+		expect(h.store.calls.at(-1)?.args[1]).toEqual({ assigneeIds: ['un', 'deux', 'trois'] });
+	});
+
+	it("n'écrit rien quand elle ne change rien", async () => {
+		const h = createTasksHarness([task('a')]);
+		await h.cache.load();
+
+		await h.service.update('1', 'a', () => ({}));
+
+		expect(h.store.count('update')).toBe(0);
+		expect(h.entries).toEqual([]);
+	});
+});

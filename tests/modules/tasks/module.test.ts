@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAlerter } from '../../../src/adapters/alerts.js';
 import { DataError } from '../../../src/core/errors.js';
 import { syncCommands } from '../../../src/discord/sync.js';
+import { STATUSES } from '../../../src/modules/tasks/domain/task.js';
 import { createTasksModule } from '../../../src/modules/tasks/index.js';
 import { buildModules } from '../../../src/wiring.js';
 import { captureLogger } from '../../adapters/support.js';
@@ -103,7 +104,24 @@ describe('commande /compte', () => {
 					expect.objectContaining({ name: 'pole', autocomplete: true })
 				]
 			}),
-			expect.objectContaining({ name: 'Créer une tâche', type: 3, default_member_permissions: '0' })
+			expect.objectContaining({
+				name: 'Créer une tâche',
+				type: 3,
+				default_member_permissions: '0'
+			}),
+			expect.objectContaining({
+				name: 'taches',
+				default_member_permissions: '0',
+				options: [
+					expect.objectContaining({ name: 'personne', type: 6, required: false }),
+					expect.objectContaining({ name: 'pole', autocomplete: true }),
+					expect.objectContaining({
+						name: 'statut',
+						choices: STATUSES.map((status): unknown => expect.objectContaining({ value: status }))
+					}),
+					expect.objectContaining({ name: 'en-retard', type: 5, required: false })
+				]
+			})
 		]);
 		expect(JSON.stringify(set.mock.calls[0]?.[0])).not.toContain('tasks:');
 		for (const { access } of [...module.commands, ...module.components]) {
@@ -113,7 +131,17 @@ describe('commande /compte', () => {
 			'button new',
 			'button retry',
 			'modal create',
-			'menu pole'
+			'menu pole',
+			'button card',
+			'button mine',
+			'button open',
+			'button page',
+			'button modify',
+			'button status',
+			'button cancel',
+			'menu pick',
+			'menu status',
+			'modal edit'
 		]);
 		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux']);
 	});

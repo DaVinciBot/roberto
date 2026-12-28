@@ -33,6 +33,10 @@ export interface Draft extends Shown {
 	/** Identifiants Notion que le formulaire ne montre pas : ils restent sur la tâche. */
 	readonly keptAssigneeIds?: readonly string[];
 	readonly keptPoleIds?: readonly string[];
+	/** À l'ouverture : le compte Notion de chaque assigné montré, par identifiant Discord. */
+	readonly openedAssignees?: Readonly<Record<string, string>>;
+	/** Les pôles mis à part à l'ouverture. */
+	readonly openedKeptPoleIds?: readonly string[];
 	/** Pour une modification : un champ égal à sa valeur ici n'a pas été changé. */
 	readonly original?: Shown;
 	/** Le titre de la tâche dépasse la limite : le formulaire n'en montre que le début. */
@@ -113,6 +117,7 @@ export function editDraft(
 	accounts: Pick<Accounts, 'discordIdOf'>
 ): Draft {
 	const assigneeDiscordIds: string[] = [];
+	const openedAssignees: Record<string, string> = {};
 	const keptAssigneeIds: string[] = [];
 	for (const notionId of task.assigneeIds) {
 		const discordId = accounts.discordIdOf(notionId);
@@ -120,6 +125,7 @@ export function editDraft(
 			keptAssigneeIds.push(notionId);
 		} else {
 			assigneeDiscordIds.push(discordId);
+			openedAssignees[discordId] = notionId;
 		}
 	}
 	const known = new Set(poles.map(({ id }) => id));
@@ -133,11 +139,14 @@ export function editDraft(
 		...(task.priority !== undefined && { priority: task.priority }),
 		poleIds
 	};
+	const keptPoleIds = task.poleIds.filter((id) => !poleIds.includes(id));
 	return {
 		...shown,
 		taskId: task.id,
 		keptAssigneeIds,
-		keptPoleIds: task.poleIds.filter((id) => !poleIds.includes(id)),
+		keptPoleIds,
+		openedAssignees,
+		openedKeptPoleIds: keptPoleIds,
 		original: shown,
 		...(title.length > LIMITS.title && { titleCut: true })
 	};
@@ -203,43 +212,63 @@ export function checkDraft(
 	};
 }
 
-const union = (...lists: (readonly string[])[]): Set<string> => new Set(lists.flat());
+/** La liste actuelle, moins les retraits et plus les ajouts de la personne. */
+function merged(
+	current: readonly string[],
+	removed: ReadonlySet<string>,
+	added: readonly string[]
+): string[] {
+	return [...new Set([...current.filter((id) => !removed.has(id)), ...added])];
+}
 
-const sameSet = (one: Set<string>, other: Set<string>): boolean =>
-	one.size === other.size && [...one].every((value) => other.has(value));
+const without = (ids: readonly string[], others: readonly string[]): string[] =>
+	ids.filter((id) => !others.includes(id));
+
+/** Les assignés ajoutés ou retirés dans le formulaire, reportés sur ceux d'aujourd'hui. */
+function assigneeChanges(draft: Draft, checked: NewTask, current: readonly string[]) {
+	const { original, openedAssignees = {}, keptAssigneeIds = [] } = draft;
+	const before = [...Object.values(openedAssignees), ...keptAssigneeIds];
+	const removed = new Set(
+		without(original?.assigneeDiscordIds ?? [], draft.assigneeDiscordIds).flatMap(
+			(discordId) => openedAssignees[discordId] ?? []
+		)
+	);
+	const added = without(checked.assigneeIds, before);
+	return removed.size + added.length > 0 && { assigneeIds: merged(current, removed, added) };
+}
+
+/** Un pôle mis à part n'est ni retiré ni ajouté : la personne ne l'a pas vu. */
+function poleChanges(draft: Draft, checked: NewTask, current: readonly string[]) {
+	const { original, keptPoleIds = [], openedKeptPoleIds = [] } = draft;
+	const shown = original?.poleIds ?? [];
+	const removed = new Set(without(shown, [...draft.poleIds, ...keptPoleIds]));
+	const added = without(checked.poleIds, [...shown, ...openedKeptPoleIds]);
+	return removed.size + added.length > 0 && { poleIds: merged(current, removed, added) };
+}
 
 /**
- * Ce qu'une modification vérifiée doit envoyer : seulement ce qui diffère de ce que
- * le formulaire montrait à l'ouverture. `checked` vient de `checkDraft` sur le même
- * brouillon, `current` est la tâche relue juste avant d'écrire.
+ * Ce qu'une modification vérifiée doit envoyer : seulement ce que la personne a changé
+ * depuis l'ouverture. `checked` vient de `checkDraft` sur le même brouillon, `current`
+ * est la tâche relue juste avant d'écrire : ce qu'un autre y a ajouté reste.
  */
 export function editChanges(
 	draft: Draft,
 	checked: NewTask,
-	current: Pick<Task, 'due'>
+	current: Pick<Task, 'due' | 'assigneeIds' | 'poleIds'>
 ): TaskChanges {
-	const { original, keptAssigneeIds = [], keptPoleIds = [] } = draft;
+	const { original } = draft;
 	if (!original) {
 		throw new DataError("brouillon sans valeurs d'origine");
 	}
-	// Les pôles mis à part comptent des deux côtés : en mettre un à part ne change rien.
-	const samePoles = sameSet(
-		union(draft.poleIds, keptPoleIds),
-		union(original.poleIds, keptPoleIds)
-	);
-	const sameAssignees = sameSet(
-		union(draft.assigneeDiscordIds, keptAssigneeIds),
-		union(original.assigneeDiscordIds, keptAssigneeIds)
-	);
-	const { title, assigneeIds, poleIds, due, priority } = checked;
+	const { title, due, priority } = checked;
 	return {
 		...(title !== original.title && { title }),
-		...(!sameAssignees && { assigneeIds }),
+		...assigneeChanges(draft, checked, current.assigneeIds),
 		// Comparés en jours : la même date écrite autrement ne change rien.
 		...(due !== anyDay(original.dueText) && {
 			due: due === undefined ? null : moveDue(current.due, due)
 		}),
 		...(draft.priority !== original.priority && { priority: priority ?? null }),
-		...(!samePoles && { poleIds })
+		...poleChanges(draft, checked, current.poleIds)
 	};
 }

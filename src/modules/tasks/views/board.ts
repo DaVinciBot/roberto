@@ -66,6 +66,10 @@ const GRAPHEMES = new Intl.Segmenter('fr');
 /** Un texte écrit par quelqu'un d'autre : ni mise en forme, ni lien masqué, ni mention. */
 export const escapeText = (text: string): string => text.replace(/[\\*_~`|[\]()<>]/g, '\\$&');
 
+/** L'heure des données, quand Notion ne répond pas. */
+export const staleText = (date: Date, t: Translate): string =>
+	t('tasks:board.stale', { date: DATA_TIME.format(date) });
+
 /** Sur une ligne, et coupé entre deux caractères visibles. */
 function shorten(text: string, max: number): string {
 	const line = text.replace(/\s+/g, ' ').trim();
@@ -83,7 +87,7 @@ function shorten(text: string, max: number): string {
 }
 
 /** Raccourci avant d'être échappé : un échappement n'est jamais coupé en deux. */
-function fitted(text: string, max: number, room: number): string {
+export function fitted(text: string, max: number, room: number): string {
 	let length = max;
 	let result = escapeText(shorten(text, length));
 	while (result.length > room && length > 1) {
@@ -129,14 +133,20 @@ function when(task: Task, today: Day, t: Translate): string | undefined {
 	return isOverdue(task, today) ? t('tasks:board.overdue', { date }) : date;
 }
 
-function line(task: Task, context: BoardContext, t: Translate): string {
+/** `room` : la place de la ligne, saut de ligne compris. */
+export function taskLine(
+	task: Task,
+	context: BoardContext,
+	t: Translate,
+	room = LINE_ROOM
+): string {
 	const emoji = task.priority ? EMOJI[task.priority] : NO_PRIORITY;
 	const tail = [assignees(task, context, t), when(task, context.today, t)]
 		.filter((part) => part !== undefined)
 		.join(' · ');
-	const room = LINE_ROOM - `${emoji}  · ${tail}\n`.length;
+	const left = room - `${emoji}  · ${tail}\n`.length;
 	const title =
-		task.title.trim() === '' ? t('tasks:board.untitled') : fitted(task.title, TITLE_MAX, room);
+		task.title.trim() === '' ? t('tasks:board.untitled') : fitted(task.title, TITLE_MAX, left);
 	return `${emoji} ${title} · ${tail}`;
 }
 
@@ -151,7 +161,7 @@ function embedFor(
 		.sort(compareTasks(context.today));
 	const name = fitted(pole.name, POLE_MAX, 2 * POLE_MAX);
 	const others = open.length - SHOWN;
-	const lines = open.slice(0, SHOWN).map((task) => line(task, context, t));
+	const lines = open.slice(0, SHOWN).map((task) => taskLine(task, context, t));
 	if (others > 0) {
 		lines.push(t('tasks:board.others', { count: others }));
 	}
@@ -159,9 +169,7 @@ function embedFor(
 		.setTitle(open.length === 0 ? name : t('tasks:board.title', { pole: name, count: open.length }))
 		.setDescription(lines.length === 0 ? t('tasks:board.empty') : lines.join('\n'));
 	if (context.stale) {
-		embed.setFooter({
-			text: t('tasks:board.stale', { date: DATA_TIME.format(context.stale) })
-		});
+		embed.setFooter({ text: staleText(context.stale, t) });
 	}
 	return embed;
 }

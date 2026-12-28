@@ -17,9 +17,12 @@ export class TaskGoneError extends Error {
 	override readonly name = 'TaskGoneError';
 }
 
+/** Les changements, ou de quoi les calculer sur la tâche relue juste avant d'écrire. */
+export type Revision = TaskChanges | ((current: Task) => TaskChanges);
+
 export interface TaskService {
 	create(actorId: string, task: NewTask): Promise<Task>;
-	update(actorId: string, id: string, changes: TaskChanges): Promise<Task>;
+	update(actorId: string, id: string, changes: Revision): Promise<Task>;
 	changeStatus(actorId: string, id: string, status: Status): Promise<Task>;
 	/** Les nouveaux assignés seulement. */
 	onAssigned(listener: (task: Task, notionIds: readonly string[], actorId: string) => void): void;
@@ -149,10 +152,11 @@ function createWriter(deps: ServiceDeps) {
 	async function change(
 		entry: Pick<AuditEntry, 'actorId' | 'action'>,
 		id: string,
-		changes: TaskChanges,
+		revision: Revision,
 		details: (changed: TaskChanges) => Record<string, string | string[]>
 	): Promise<Outcome> {
 		const before = await current(id);
+		const changes = typeof revision === 'function' ? revision(before) : revision;
 		const changed = effectiveChanges(before, changes);
 		if (Object.keys(changed).length === 0) {
 			return { task: before };

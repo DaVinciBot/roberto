@@ -10,12 +10,24 @@ import { createCompteCommand } from './commands/compte.js';
 import { createFromMessageCommand } from './commands/creerDepuisMessage.js';
 import { createTableauCommand } from './commands/tableau.js';
 import { createTacheCommand } from './commands/tache.js';
+import { createTachesCommand } from './commands/taches.js';
+import type { ConsultationDeps } from './consultation.js';
 import type { CreationDeps } from './creation.js';
 import { createDrafts } from './drafts.js';
+import { createCancelButton } from './interactions/buttons/cancel.js';
+import { createCardButton } from './interactions/buttons/card.js';
+import { createModifyButton } from './interactions/buttons/edit.js';
+import { createMineButton } from './interactions/buttons/mine.js';
 import { createNewButton } from './interactions/buttons/new.js';
+import { createOpenButton } from './interactions/buttons/open.js';
+import { createPageButton } from './interactions/buttons/page.js';
 import { createRetryButton } from './interactions/buttons/retry.js';
+import { createStatusButton } from './interactions/buttons/status.js';
+import { createPickMenu } from './interactions/menus/pick.js';
 import { createPoleMenu } from './interactions/menus/pole.js';
+import { createStatusMenu } from './interactions/menus/status.js';
 import { createCreateModal } from './interactions/modals/create.js';
+import { createEditModal } from './interactions/modals/edit.js';
 import { createBoardsJob } from './jobs/boards.js';
 import { createSyncJob } from './jobs/sync.js';
 import fr from './locales/fr.json' with { type: 'json' };
@@ -87,12 +99,33 @@ function createCreation(deps: CreationDeps) {
 	};
 }
 
+/** Ce qui montre et change des tâches. */
+function createConsultation(deps: ConsultationDeps) {
+	return {
+		commands: [createTachesCommand(deps)],
+		components: [
+			createCardButton(deps),
+			createMineButton(deps),
+			createOpenButton(deps),
+			createPageButton(deps),
+			createModifyButton(deps),
+			createStatusButton(deps),
+			createCancelButton(deps),
+			createPickMenu(deps),
+			createStatusMenu(deps),
+			createEditModal(deps)
+		]
+	};
+}
+
 /** Des identifiants de la configuration, le reste a déjà servi à `repository` et `store`. */
 export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleDefinition {
 	const { store, logger, bureauRoleId } = deps;
 	const services = createServices(config, deps);
 	const { accounts, cache, boards } = services;
-	const creation = createCreation({ ...services, logger, now: deps.now });
+	const shared = { ...services, logger, now: deps.now };
+	const creation = createCreation(shared);
+	const consultation = createConsultation({ ...shared, store });
 	const allowedCategoryIds = config.boardCategoryIds;
 
 	return {
@@ -101,9 +134,10 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 		commands: [
 			createCompteCommand({ accounts, cache, bureauRoleId }),
 			createTableauCommand({ boards, cache, allowedCategoryIds }),
-			...creation.commands
+			...creation.commands,
+			...consultation.commands
 		],
-		components: creation.components,
+		components: [...creation.components, ...consultation.components],
 		jobs: [createSyncJob({ cache }).job, createBoardsJob({ boards, cache })],
 		async start(guild) {
 			const missing = await store.checkSchema();

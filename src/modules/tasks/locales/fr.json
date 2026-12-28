@@ -120,5 +120,77 @@
 	"pole": {
 		"gone": "Cette tâche n'existe plus.",
 		"unknown": "Ce pôle n'existe plus. Utilise « Modifier » pour en choisir un autre."
+	},
+	"taches": {
+		"description": "Lister des tâches",
+		"personne": "Les tâches de cette personne (par défaut : toi)",
+		"pole": "Seulement ce pôle",
+		"statut": "Ce statut (par défaut : les tâches ouvertes)",
+		"enRetard": "Seulement les tâches en retard"
+	},
+	"list": {
+		"mine_one": "Mes tâches : {{count}}",
+		"mine_other": "Mes tâches : {{count}}",
+		"all_one": "Tâches : {{count}}",
+		"all_other": "Tâches : {{count}}",
+		"person": "Personne : {{member}}",
+		"pole": "Pôle : {{pole}}",
+		"status": "Statut : {{status}}",
+		"overdue": "En retard seulement",
+		"archived": "Les tâches archivées se voient seulement dans Notion.",
+		"empty": "Aucune tâche.",
+		"poleGone": "Ce pôle n'existe plus.",
+		"page": "Page {{page}} sur {{pages}}",
+		"pick": "Ouvrir une tâche",
+		"previous": "Précédent",
+		"next": "Suivant",
+		"linkSelf": "Ton compte Discord n'est pas associé à un compte Notion : lance `/compte associer`, puis recommence.",
+		"linkOther": "{{member}} n'a pas de compte Notion associé : lance `/compte associer`, puis recommence."
+	},
+	"card": {
+		"status": "Statut",
+		"priority": "Priorité",
+		"noPriority": "Aucune",
+		"due": "Échéance",
+		"noDue": "Aucune",
+		"overdue": "{{date}} (en retard)",
+		"at": "{{date}} à {{time}}",
+		"period": "du {{start}} au {{end}}",
+		"assignees": "Assignés",
+		"nobody": "Personne",
+		"pole": "Pôle",
+		"noPole": "Aucun",
+		"parent": "Tâche parente",
+		"subtasks": "Sous-tâches",
+		"blockedBy": "Bloquée par",
+		"count_one": "{{count}} tâche",
+		"count_other": "{{count}} tâches",
+		"noDescription": "Description indisponible : Notion ne répond pas.",
+		"more": "… (suite dans Notion)",
+		"open": "Ouvrir dans Notion",
+		"inProgress": "En cours",
+		"waiting": "En attente",
+		"done": "Terminée",
+		"modify": "Modifier",
+		"cancel": "Annuler la tâche",
+		"statusMenu": "Changer le statut",
+		"archived": "Tâche archivée : elle se rouvre dans Notion.",
+		"unknown": "Cette tâche n'est plus dans ma liste : elle a été archivée ou supprimée. Regarde dans Notion.",
+		"gone": "Cette tâche n'existe plus.",
+		"badStatus": "Ce statut n'existe plus. Ouvre de nouveau la fiche.",
+		"noAnswer": "Notion ne répond pas. Le changement n'est peut-être pas enregistré : regarde la fiche avant de recommencer.",
+		"reopen": "Voir la fiche"
+	},
+	"cancel": {
+		"question": "Annuler « {{title}} » ? La tâche passe à « Annulée ». Rien n'est supprimé.",
+		"yes": "Oui, annuler la tâche",
+		"no": "Non, la garder"
+	},
+	"edit": {
+		"done": "Tâche modifiée.",
+		"unchanged": "Rien n'a changé : je n'ai rien écrit.",
+		"kept": "Rien n'est changé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"noAnswer": "Notion ne répond pas. La modification n'est peut-être pas enregistrée : regarde la fiche avant de réessayer. Ta saisie est gardée 15 minutes.",
+		"lost": "Cette saisie n'est plus disponible : elle a déjà été envoyée, ou plus de 15 minutes ont passé. Ouvre la fiche de la tâche et recommence si besoin."
 	}
 }

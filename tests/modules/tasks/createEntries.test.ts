@@ -13,7 +13,6 @@ import {
 	shownModal
 } from '../../support/createHarness.js';
 import { fakeInteraction } from '../../support/discord.js';
-import { task } from '../../support/memoryStore.js';
 
 const RETRY = 'tasks:retry:';
 
@@ -29,20 +28,12 @@ describe('bouton « Nouvelle tâche » du tableau', () => {
 		]);
 	});
 
-	it('ignore un pôle qui n’existe plus', async () => {
+	it("ignore un pôle qui n'existe plus", async () => {
 		const h = await createCreateHarness();
 		const button = await h.click('tasks:new:pole-disparu');
 
 		await h.submit(shownModal(button), { title: 'Titre' });
 		expect(h.created()).toEqual([{ title: 'Titre', assigneeIds: [], poleIds: [] }]);
-	});
-
-	it('laisse les boutons « Ouvrir » et « Modifier » à venir sans effet', async () => {
-		const h = await createCreateHarness({ tasks: [task('page')] });
-		for (const id of ['tasks:card:page', 'tasks:modify:page']) {
-			const sent = last(await h.click(id));
-			expect(sent.content).toContain("n'est plus valable");
-		}
 	});
 });
 
@@ -115,7 +106,7 @@ describe('« Créer une tâche » sur un message', () => {
 		expect(traces).not.toMatch(/SECRET/);
 	});
 
-	it('refuse qui n’a pas le rôle du bureau, sans formulaire', async () => {
+	it("refuse qui n'a pas le rôle du bureau, sans formulaire", async () => {
 		const h = await createCreateHarness();
 		const fake = fakeInteraction({ kind: 'button', customId: 'tasks:new:x', roleIds: [] });
 		await h.route(fake.interaction);

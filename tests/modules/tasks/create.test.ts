@@ -240,7 +240,7 @@ describe('saisie à corriger', () => {
 		expect(other.showModal).not.toHaveBeenCalled();
 	});
 
-	it('garde la saisie d’un formulaire envoyé trop tard, sans rien créer', async () => {
+	it("garde la saisie d'un formulaire envoyé trop tard, sans rien créer", async () => {
 		const h = await createCreateHarness();
 		const button = await h.click(`tasks:new:${POLE.id}`);
 		h.clock.now = new Date(h.clock.now.getTime() + 16 * 60_000);

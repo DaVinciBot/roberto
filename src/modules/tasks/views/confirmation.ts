@@ -39,7 +39,11 @@ export interface Confirmation {
 	readonly components: ActionRowBuilder<MessageActionRowComponentBuilder>[];
 }
 
-function assigneeName(notionId: string, context: ConfirmationContext, t: Translate): string {
+export function assigneeName(
+	notionId: string,
+	context: Pick<ConfirmationContext, 'accounts' | 'members'>,
+	t: Translate
+): string {
 	const discordId = context.accounts.discordIdOf(notionId);
 	if (discordId !== undefined) {
 		return userMention(discordId);

@@ -16,7 +16,7 @@ import {
 	type ModalSubmitInteraction
 } from 'discord.js';
 import { describeError, TransientError } from '../../core/errors.js';
-import type { Translate } from '../../core/i18n.js';
+import type { Translate, TranslationKey } from '../../core/i18n.js';
 import type { Logger } from '../../core/logger.js';
 import { replyPrivately } from '../../discord/replies.js';
 import type { Accounts } from './accounts.js';
@@ -61,9 +61,9 @@ export async function openForm(
 
 /** Explique, et garde la saisie derrière le bouton « Réessayer ». */
 export async function replyWithRetry(
-	{ drafts }: CreationDeps,
+	{ drafts }: Pick<CreationDeps, 'drafts'>,
 	interaction: Answered,
-	{ text, draft }: { text: string; draft: Draft },
+	{ text, draft, extra = [] }: { text: string; draft: Draft; extra?: readonly ButtonBuilder[] },
 	t: Translate
 ): Promise<void> {
 	const retry = new ButtonBuilder()
@@ -71,16 +71,21 @@ export async function replyWithRetry(
 		.setLabel(t('tasks:create.retry'))
 		.setStyle(ButtonStyle.Primary);
 	await replyPrivately(interaction, text, [
-		new ActionRowBuilder<ButtonBuilder>().addComponents(retry)
+		new ActionRowBuilder<ButtonBuilder>().addComponents(retry, ...extra)
 	]);
 }
 
-function refusal({ reason, unlinked }: Extract<Checked, { ok: false }>, t: Translate): string {
+/** `kept` dit que rien n'a été fait et que la saisie est gardée. */
+export function refusal(
+	{ reason, unlinked }: Extract<Checked, { ok: false }>,
+	t: Translate,
+	kept: TranslationKey = 'tasks:create.kept'
+): string {
 	const members = unlinked.map(userMention).join(', ');
 	return [
 		...(reason === 'unlinked' ? [] : [t(`tasks:create.${reason}`)]),
 		...(members ? [t('tasks:create.unlinked', { members })] : []),
-		t('tasks:create.kept')
+		t(kept)
 	].join('\n');
 }
 

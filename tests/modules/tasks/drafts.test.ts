@@ -219,6 +219,8 @@ describe("brouillon d'une tâche à modifier", () => {
 			taskId: 't1',
 			keptAssigneeIds: [],
 			keptPoleIds: [],
+			openedAssignees: { 'd-ada': 'n-ada' },
+			openedKeptPoleIds: [],
 			original: shown
 		});
 	});
@@ -262,7 +264,7 @@ describe('modification, du formulaire aux champs envoyés', () => {
 	});
 
 	/** Ouvre le formulaire de la tâche, l'envoie avec ces saisies et le vérifie. */
-	function submit(answers: Answers, known = all) {
+	function submit(answers: Answers, known = all, latest = current) {
 		const opened = editDraft(current, all, accounts);
 		const submitted = submitModal(editForm('cle', opened, known, t), answers);
 		const read = readForm(submitted, opened);
@@ -270,7 +272,7 @@ describe('modification, du formulaire aux champs envoyés', () => {
 		if (!checked.ok) {
 			throw new Error(checked.reason);
 		}
-		return { checked: checked.task, changes: editChanges(read, checked.task, current) };
+		return { checked: checked.task, changes: editChanges(read, checked.task, latest) };
 	}
 
 	it('ne change que le champ touché, et garde tout le reste', () => {
@@ -287,6 +289,18 @@ describe('modification, du formulaire aux champs envoyés', () => {
 		expect(submit({ pole: [...shown].reverse(), due: '2026-01-10' }).changes).toEqual({});
 		// Un pôle choisi qui a quitté la liste entre-temps reste.
 		expect(submit({}, all.slice(1)).changes).toEqual({});
+	});
+
+	it('applique les ajouts et les retraits aux listes relues', () => {
+		const now = {
+			...current,
+			assigneeIds: [...current.assigneeIds, 'n-tard'],
+			poleIds: [...current.poleIds.filter((id) => id !== 'p26'), 'tard']
+		};
+		const { changes } = submit({ assignees: [], pole: ['p0'] }, all, now);
+		expect(changes.assigneeIds).toEqual(['n-zoe', 'n-tard']);
+		// « p26 », mis à part et retiré entre-temps, ne revient pas.
+		expect(changes.poleIds).toEqual(['p0', 'p25', 'tard']);
 	});
 
 	it('envoie les listes entières, valeurs cachées comprises', () => {

@@ -3,9 +3,9 @@
 import { defineComponent, type ComponentDefinition } from '../../../../discord/definitions.js';
 import { replyPrivately } from '../../../../discord/replies.js';
 import type { CreationDeps } from '../../creation.js';
-import { createForm } from '../../views/forms.js';
+import { createForm, editForm } from '../../views/forms.js';
 
-export function createRetryButton({ drafts }: CreationDeps): ComponentDefinition {
+export function createRetryButton({ drafts, cache }: CreationDeps): ComponentDefinition {
 	return defineComponent({
 		kind: 'button',
 		action: 'retry',
@@ -20,7 +20,11 @@ export function createRetryButton({ drafts }: CreationDeps): ComponentDefinition
 				await replyPrivately(interaction, t('tasks:create.gone'));
 				return;
 			}
-			await interaction.showModal(createForm(key, draft, t));
+			const form =
+				draft.taskId === undefined
+					? createForm(key, draft, t)
+					: editForm(key, draft, cache.poles(), t);
+			await interaction.showModal(form);
 		}
 	});
 }
