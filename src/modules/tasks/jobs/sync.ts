@@ -25,13 +25,25 @@ export function createSyncJob({ cache }: { readonly cache: TaskCache }): {
 		return hourOf(now) >= FULL_LOAD_HOUR && !doneToday;
 	}
 
+	/** Un chargement raté n'arrête pas la lecture des changements. */
+	async function run(now: Date): Promise<void> {
+		if (fullLoadDue(now)) {
+			const before = cache.loadedAt;
+			await cache.load();
+			if (cache.loadedAt !== before) {
+				return;
+			}
+		}
+		await cache.refresh(now);
+	}
+
 	const job = defineJob({
 		name: 'sync',
 		description: 'Relit les tâches dans Notion chaque minute, et en entier après 4 h.',
 		everyMs: 60_000,
 		botPermissions: {},
 		intents: {},
-		run: (now) => (fullLoadDue(now) ? cache.load() : cache.refresh(now))
+		run
 	});
 	return { job, lastFullLoadDay };
 }

@@ -17,7 +17,8 @@ export function createTasksHarness(initial: readonly Task[] = []) {
 	const completions = {
 		...repository.completions,
 		seen: vi.fn(repository.completions.seen),
-		forget: vi.fn(repository.completions.forget)
+		forget: vi.fn(repository.completions.forget),
+		dueBefore: vi.fn(repository.completions.dueBefore)
 	};
 	const warn = vi.fn();
 	const logger = { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } as unknown as Logger;

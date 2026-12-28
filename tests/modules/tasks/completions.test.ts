@@ -109,3 +109,102 @@ describe('tâches terminées', () => {
 		expect(h.completions.forget).toHaveBeenCalledExactlyOnceWith('a');
 	});
 });
+
+describe('réconciliation à chaque chargement complet', () => {
+	const EARLY = '2026-12-02';
+	const LATE = '2027-01-01';
+	const OLD = '2026-12-01';
+
+	it("tâche rouverte pendant l'arrêt puis terminée : la nouvelle date compte", async () => {
+		const h = createTasksHarness([task('a', { status: 'En cours' })]);
+		await h.completions.seen('a', OLD);
+		await h.cache.load();
+		await settle();
+		h.cache.put(task('a', { status: 'Terminée' }));
+		await settle();
+		await expect(h.completions.dueBefore(EARLY)).resolves.toEqual([]);
+		await expect(h.completions.dueBefore(LATE)).resolves.toEqual(['a']);
+	});
+
+	it.each(['disparue', 'Archivée', 'Annulée'] as const)(
+		"oublie une tâche %s pendant l'arrêt et garde les terminées",
+		async (end) => {
+			const h = createTasksHarness([task('b', { status: 'Terminée' })]);
+			if (end !== 'disparue') {
+				h.store.edit('a', { status: end });
+			}
+			await h.completions.seen('a', OLD);
+			await h.completions.seen('b', OLD);
+			await h.cache.load();
+			await settle();
+			await expect(h.completions.dueBefore(EARLY)).resolves.toEqual(['b']);
+		}
+	);
+
+	it('réconcilie aussi les chargements suivants, pas la lecture par minute', async () => {
+		const h = await loaded();
+		await h.completions.seen('a', OLD);
+		await h.cache.refresh(h.wait(1));
+		await settle();
+		await expect(h.completions.dueBefore(LATE)).resolves.toEqual(['a']);
+		await h.cache.load();
+		await settle();
+		await expect(h.completions.dueBefore(LATE)).resolves.toEqual([]);
+	});
+
+	it('ne réconcilie pas après un chargement raté', async () => {
+		const h = await loaded();
+		await h.completions.seen('a', OLD);
+		h.store.fail('listAll', down());
+		await h.cache.load();
+		await settle();
+		await expect(h.completions.dueBefore(LATE)).resolves.toEqual(['a']);
+	});
+
+	it('garde une fin écrite depuis Discord pendant le chargement', async () => {
+		const h = await loaded(task('a'));
+		const held = h.store.hold('listAll');
+		const load = h.cache.load();
+		await settle();
+		h.cache.put(task('a', { status: 'Terminée' }));
+		await settle();
+		held.release();
+		await load;
+		await settle();
+		await expect(h.completions.dueBefore(LATE)).resolves.toEqual(['a']);
+		expect(h.completions.forget).not.toHaveBeenCalled();
+	});
+
+	it('garde une fin écrite pendant la liste des fins notées', async () => {
+		const h = await loaded(task('a'));
+		await h.completions.seen('a', OLD);
+		const gate = deferred();
+		h.completions.dueBefore.mockImplementationOnce(async () => {
+			await gate.promise;
+			return ['a'];
+		});
+		await h.cache.load();
+		await settle();
+		h.cache.put(task('a', { status: 'Terminée' }));
+		gate.release();
+		await settle();
+		await expect(h.completions.dueBefore(LATE)).resolves.toEqual(['a']);
+		expect(h.completions.forget).not.toHaveBeenCalled();
+	});
+
+	it.each(['dueBefore', 'forget'] as const)(
+		'réessaie après un échec de %s, sans faire échouer le chargement',
+		async (method) => {
+			const h = createTasksHarness();
+			await h.completions.seen('a', OLD);
+			h.completions[method].mockRejectedValueOnce(down());
+			await expect(h.cache.load()).resolves.toBeUndefined();
+			await settle();
+			expect(h.cache.stale).toBe(false);
+			expect(h.warn).toHaveBeenCalledTimes(1);
+			await h.cache.refresh(h.wait(1));
+			await settle();
+			await expect(h.completions.dueBefore(LATE)).resolves.toEqual([]);
+		}
+	);
+});

@@ -22,16 +22,21 @@ interface Write {
 	readonly day?: Day;
 }
 
-export function createCompletionLog({ completions, now, logger }: CompletionDeps) {
+/** `dueBefore` avec un jour aussi lointain liste toutes les fins notées. */
+const EVERY_DAY: Day = '9999-12-31';
+
+/** Les écritures à faire, envoyées dans leur ordre. */
+function createPending(
+	completions: CompletionDeps['completions'],
+	report: (error: unknown) => void
+) {
 	const pending: Write[] = [];
-	let tail = Promise.resolve();
-	let scheduled = false;
-	let failing = false;
 
 	const send = ({ taskId, day }: Write): Promise<void> =>
 		day === undefined ? completions.forget(taskId) : completions.seen(taskId, day);
 
-	async function drain(): Promise<void> {
+	/** Faux quand la base est injoignable : inutile de continuer. */
+	async function sendPending(): Promise<boolean> {
 		const refused = new Set<string>();
 		let index = 0;
 		for (let write = pending[0]; write; write = pending[index]) {
@@ -44,19 +49,62 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 				await send(write);
 				pending.splice(index, 1);
 			} catch (error) {
-				if (!failing) {
-					failing = true;
-					logger.warn({ err: describeError(error) }, 'tâches : suivi des fins en échec');
-				}
-				// Base injoignable : inutile d'essayer le reste.
+				report(error);
 				if (error instanceof TransientError) {
-					return;
+					return false;
 				}
 				refused.add(write.taskId);
 				index += 1;
 			}
 		}
-		failing = pending.length > 0;
+		return true;
+	}
+
+	return { pending, sendPending };
+}
+
+export function createCompletionLog({ completions, now, logger }: CompletionDeps) {
+	let tail = Promise.resolve();
+	let scheduled = false;
+	let failing = false;
+	/** La réconciliation demandée et pas encore faite. */
+	let stillDone: ((taskId: string) => boolean) | undefined;
+
+	function report(error: unknown): void {
+		if (!failing) {
+			failing = true;
+			logger.warn({ err: describeError(error) }, 'tâches : suivi des fins en échec');
+		}
+	}
+
+	const { pending, sendPending } = createPending(completions, report);
+
+	/**
+	 * Oublie les fins notées des tâches qui ne sont plus finies. L'état est lu après la
+	 * liste, et l'oubli mis en file aussitôt : une fin écrite depuis passe après lui.
+	 */
+	async function reconcileNow(isDone: (taskId: string) => boolean): Promise<void> {
+		let noted: string[];
+		try {
+			noted = await completions.dueBefore(EVERY_DAY);
+		} catch (error) {
+			report(error);
+			return;
+		}
+		stillDone = undefined;
+		const gone = noted.filter((taskId) => !isDone(taskId));
+		if (gone.length > 0) {
+			pending.push(...gone.map((taskId) => ({ taskId })));
+			flush();
+		}
+	}
+
+	async function drain(): Promise<void> {
+		if ((await sendPending()) && stillDone) {
+			await reconcileNow(stillDone);
+		}
+		// Une panne est annoncée une fois, jusqu'à ce que tout soit parti.
+		failing &&= pending.length > 0 || stillDone !== undefined;
 	}
 
 	function flush(): void {
@@ -71,6 +119,11 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 
 	return {
 		flush,
+		/** Après un chargement complet ; `isDone` dit l'état du moment. */
+		reconcile(isDone: (taskId: string) => boolean): void {
+			stillDone = isDone;
+			flush();
+		},
 		track(taskId: string, before: Status | undefined, after: Status | undefined): void {
 			const done = after === 'Terminée';
 			if ((before === 'Terminée') !== done) {

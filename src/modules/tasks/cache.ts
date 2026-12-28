@@ -108,6 +108,8 @@ function createFetches({ deps: { store }, entries, snapshot, written }: ReadCont
 				}
 			}
 			Object.assign(snapshot, { poles, members, loadedAt: startedAt });
+			// Rouverte, retirée ou illisible pendant l'arrêt : sa fin notée ne vaut plus.
+			entries.completions.reconcile((id) => tasks.get(id)?.status === 'Terminée');
 		};
 	}
 
@@ -124,27 +126,43 @@ function createFetches({ deps: { store }, entries, snapshot, written }: ReadCont
 	return { fetchAll, fetchChanged };
 }
 
+/** L'état des lectures : périmé ou non, et une panne annoncée une seule fois. */
+function createOutage(logger: CacheDeps['logger'], snapshot: Snapshot) {
+	let reported = false;
+	let loadFailing = false;
+
+	return {
+		/** Une lecture par minute réussie ne clôt pas la panne du chargement complet. */
+		succeeded: (full: boolean): void => {
+			loadFailing &&= !full;
+			reported &&= loadFailing;
+			snapshot.stale = false;
+		},
+		/** Les erreurs de Notion sont gardées pour soi, sauf au premier chargement. */
+		failed: (error: unknown, full: boolean, mayReject: boolean): void => {
+			loadFailing ||= full;
+			snapshot.stale = true;
+			if (mayReject || !(error instanceof TransientError || error instanceof DataError)) {
+				throw error;
+			}
+			if (!reported) {
+				reported = true;
+				logger.warn({ err: describeError(error) }, 'tâches : lecture de Notion en échec');
+			}
+		}
+	};
+}
+
 function createReads(context: ReadContext) {
 	const { deps, entries, snapshot, written } = context;
 	const { fetchAll, fetchChanged } = createFetches(context);
 	let queue = Promise.resolve();
-
-	/** Les erreurs de Notion sont gardées pour soi, sauf au premier chargement. */
-	function failed(error: unknown, mayReject: boolean): void {
-		const wasStale = snapshot.stale;
-		snapshot.stale = true;
-		if (mayReject || !(error instanceof TransientError || error instanceof DataError)) {
-			throw error;
-		}
-		if (!wasStale) {
-			deps.logger.warn({ err: describeError(error) }, 'tâches : lecture de Notion en échec');
-		}
-	}
-
+	const { succeeded, failed } = createOutage(deps.logger, snapshot);
+	/** `full` : un chargement complet ; `mayReject` : le premier. */
 	async function read(
 		startedAt: Date,
 		fetch: () => Promise<Commit>,
-		mayReject: boolean
+		{ full, mayReject = false }: { full: boolean; mayReject?: boolean }
 	): Promise<void> {
 		written.clear();
 		entries.completions.flush();
@@ -152,13 +170,13 @@ function createReads(context: ReadContext) {
 		try {
 			commit = await fetch();
 		} catch (error) {
-			failed(error, mayReject);
+			failed(error, full, mayReject);
 			return;
 		}
 		const changed = new Set<string>();
 		commit(changed);
 		snapshot.updatedAt = startedAt;
-		snapshot.stale = false;
+		succeeded(full);
 		entries.notify(changed);
 	}
 
@@ -172,11 +190,16 @@ function createReads(context: ReadContext) {
 		load: (): Promise<void> =>
 			inTurn(() => {
 				const startedAt = deps.now();
-				return read(startedAt, () => fetchAll(startedAt), snapshot.loadedAt === undefined);
+				const mayReject = snapshot.loadedAt === undefined;
+				return read(startedAt, () => fetchAll(startedAt), { full: true, mayReject });
 			}),
 		// Sans chargement réussi, il n'y a rien à compléter : tout est relu.
 		refresh: (now: Date): Promise<void> =>
-			inTurn(() => read(now, snapshot.loadedAt ? fetchChanged : () => fetchAll(now), false))
+			inTurn(() =>
+				snapshot.loadedAt
+					? read(now, fetchChanged, { full: false })
+					: read(now, () => fetchAll(now), { full: true })
+			)
 	};
 }
 
