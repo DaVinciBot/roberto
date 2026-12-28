@@ -98,6 +98,21 @@ export default defineConfig(
 							from: { element: { type: 'modules' } },
 							allow: { to: { element: { type: 'adapters' } }, dependency: { kind: 'type' } }
 						},
+						// L'adaptateur Notion met en œuvre une interface du module des tâches :
+						// il n'en connaît que les types, pas les valeurs.
+						{
+							from: { element: { type: 'adapters', fileInternalPath: 'notion/**' } },
+							allow: {
+								to: {
+									element: {
+										type: 'modules',
+										captured: { module: 'tasks' },
+										fileInternalPath: ['store.ts', 'domain/*.ts']
+									}
+								},
+								dependency: { kind: 'type' }
+							}
+						},
 						{
 							from: { file: { categories: 'root' } },
 							allow: {

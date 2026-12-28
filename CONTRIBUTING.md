@@ -40,13 +40,14 @@ mkdir secrets
 
 Dans `.env`, remplace les valeurs factices. Chaque variable y est expliquée.
 
-Crée ensuite trois fichiers **avec un éditeur de texte**, sans extension, un secret par fichier :
+Crée ensuite les fichiers **avec un éditeur de texte**, sans extension, un secret par fichier :
 
 | Fichier                             | Contenu                        |
 | ----------------------------------- | ------------------------------ |
 | `secrets/discord_token`             | Jeton du bot de test           |
 | `secrets/supabase_service_role_key` | Clé secrète de la base locale  |
 | `secrets/alert_webhook_url`         | Adresse complète du webhook    |
+| `secrets/notion_token`              | Jeton Notion, avec le module   |
 
 `.env` et `secrets/` sont ignorés par git. Un secret ne va **jamais** dans une variable d'environnement (le bot refuse de
 démarrer), ni dans une commande, une issue ou une conversation. S'il est sorti, [change-le](docs/exploitation.md#10-changer-un-secret).

@@ -22,7 +22,8 @@ services:
       DISCORD_TOKEN_FILE: /run/secrets/discord_token
       SUPABASE_SERVICE_ROLE_KEY_FILE: /run/secrets/supabase_service_role_key
       ALERT_WEBHOOK_URL_FILE: /run/secrets/alert_webhook_url
-    secrets: [discord_token, supabase_service_role_key, alert_webhook_url]
+      NOTION_TOKEN_FILE: /run/secrets/notion_token
+    secrets: [discord_token, supabase_service_role_key, alert_webhook_url, notion_token]
     read_only: true
     tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=16m']
     cap_drop: [ALL]
@@ -42,6 +43,8 @@ secrets:
     file: ./secrets/supabase_service_role_key
   alert_webhook_url:
     file: ./secrets/alert_webhook_url
+  notion_token:
+    file: ./secrets/notion_token
 
 networks:
   web:

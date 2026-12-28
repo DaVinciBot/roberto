@@ -23,6 +23,7 @@
 		"ci": "pnpm check && pnpm lint && pnpm test:unit && pnpm build"
 	},
 	"dependencies": {
+		"@notionhq/client": "^5.35.2",
 		"@supabase/supabase-js": "^2.121.0",
 		"discord.js": "^14.28.1",
 		"i18next": "^27.2.16",

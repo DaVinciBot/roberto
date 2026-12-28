@@ -12,10 +12,22 @@ export interface Config {
 	};
 	readonly supabase: { url: string; serviceRoleKey: string };
 	readonly alertWebhookUrl: string;
+	/** Absent : le module des tâches est désactivé. */
+	readonly tasks?: TasksConfig;
+}
+
+export interface TasksConfig {
+	readonly notionToken: string;
+	/** Sources de données Notion des tâches et des pôles. */
+	readonly tasksSourceId: string;
+	readonly polesSourceId: string;
+	/** Catégories Discord où un tableau peut être posé. */
+	readonly boardCategoryIds: readonly string[];
 }
 
 const PORT_MESSAGE = 'doit être un entier entre 1 et 65535';
 const URL_MESSAGE = 'doit être une URL https (http : boucle locale seulement)';
+const UUID = /^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 /** Sans chiffrement, un secret ne doit pas quitter la machine. */
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -31,6 +43,33 @@ const secureUrl = z.string({ error: 'variable requise' }).refine(isSecureUrl, UR
 const discordId = z
 	.string({ error: 'variable requise' })
 	.regex(/^\d{17,20}$/, 'doit être un identifiant Discord (17 à 20 chiffres)');
+
+const notionId = z
+	.string({ error: 'variable requise' })
+	.regex(UUID, 'doit être un identifiant Notion (UUID)');
+
+const splitList = (value: string): string[] =>
+	value
+		.split(',')
+		.map((item) => item.trim())
+		.filter((item) => item !== '');
+
+const discordIdList = z
+	.string({ error: 'variable requise' })
+	.refine((value) => {
+		const ids = splitList(value);
+		return ids.length > 0 && ids.every((id) => discordId.safeParse(id).success);
+	}, 'doit lister des identifiants Discord séparés par des virgules')
+	.transform(splitList);
+
+const tasksSchema = z.object({
+	NOTION_TASKS_SOURCE_ID: notionId,
+	NOTION_POLES_SOURCE_ID: notionId,
+	TASK_BOARD_CATEGORY_IDS: discordIdList
+});
+
+/** L'une d'elles suffit à demander le module : les autres deviennent requises. */
+const TASK_VARIABLES = ['NOTION_TOKEN', 'NOTION_TOKEN_FILE', ...Object.keys(tasksSchema.shape)];
 
 const envSchema = z.object({
 	PORT: z.coerce
@@ -76,6 +115,28 @@ function requireSecret(env: NodeJS.ProcessEnv, name: string, problems: string[])
 	return '';
 }
 
+const describeIssues = (error: z.ZodError | undefined): string[] =>
+	(error?.issues ?? []).map((issue) => `${issue.path.join('.')} : ${issue.message}`);
+
+/** Le bloc des tâches, ou rien s'il manque entier. Les fautes vont dans `problems`. */
+function loadTasks(source: NodeJS.ProcessEnv, problems: string[]): TasksConfig | undefined {
+	if (TASK_VARIABLES.every((name) => source[name] === undefined)) {
+		return undefined;
+	}
+	const parsed = tasksSchema.safeParse(source);
+	problems.push(...describeIssues(parsed.error));
+	const notionToken = requireSecret(source, 'NOTION_TOKEN', problems);
+	if (!parsed.success) {
+		return undefined;
+	}
+	return {
+		notionToken,
+		tasksSourceId: parsed.data.NOTION_TASKS_SOURCE_ID,
+		polesSourceId: parsed.data.NOTION_POLES_SOURCE_ID,
+		boardCategoryIds: parsed.data.TASK_BOARD_CATEGORY_IDS
+	};
+}
+
 /**
  * Valide l'environnement au démarrage.
  *
@@ -84,9 +145,7 @@ function requireSecret(env: NodeJS.ProcessEnv, name: string, problems: string[])
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
 	const source = withoutEmptyValues(env);
 	const parsed = envSchema.safeParse(source);
-	const problems = (parsed.error?.issues ?? []).map(
-		(issue) => `${issue.path.join('.')} : ${issue.message}`
-	);
+	const problems = describeIssues(parsed.error);
 
 	const token = requireSecret(source, 'DISCORD_TOKEN', problems);
 	const serviceRoleKey = requireSecret(source, 'SUPABASE_SERVICE_ROLE_KEY', problems);
@@ -94,6 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 	if (alertWebhookUrl !== '' && !isSecureUrl(alertWebhookUrl)) {
 		problems.push(`ALERT_WEBHOOK_URL_FILE : le contenu ${URL_MESSAGE}`);
 	}
+	const tasks = loadTasks(source, problems);
 
 	if (!parsed.success || problems.length > 0) {
 		const list = problems.map((problem) => `  - ${problem}`).join('\n');
@@ -110,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 			bureauRoleId: values.DISCORD_BUREAU_ROLE_ID
 		},
 		supabase: { url: values.SUPABASE_URL, serviceRoleKey },
-		alertWebhookUrl
+		alertWebhookUrl,
+		...(tasks && { tasks })
 	};
 }
