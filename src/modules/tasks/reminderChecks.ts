@@ -6,6 +6,7 @@
 import { TransientError } from '../../core/errors.js';
 import type { TaskCache } from './cache.js';
 import type { Task } from './domain/task.js';
+import type { Account } from './repository.js';
 import type { TaskStore } from './store.js';
 import type { Watch } from './watch.js';
 
@@ -59,11 +60,15 @@ function createShutdown() {
 }
 
 interface Outage {
-	/** Par page en échec, le premier. Une réussite la retire, un passage sans échec les vide. */
+	/**
+	 * Par page en échec, le premier. Une réussite la retire ; un passage qui a lu, et sans
+	 * échec, les vide.
+	 */
 	readonly pages: Map<string, number>;
-	/** Les personnes dont une page a échoué à leur dernière lecture. */
+	/** Les personnes dont une page a échoué à leur dernière lecture, la plus ancienne d'abord. */
 	readonly suspects: Set<string>;
-	/** Le passage en cours a eu un échec. */
+	/** Le passage en cours a eu une lecture réussie, ou un échec. */
+	read: boolean;
 	failed: boolean;
 }
 
@@ -78,6 +83,7 @@ function createReads({ store, now }: ChecksDeps, outage: Outage) {
 	async function fetch(id: string): Promise<Task | undefined> {
 		try {
 			const task = await store.get(id);
+			outage.read = true;
 			outage.pages.delete(id);
 			return task;
 		} catch (error) {
@@ -132,14 +138,15 @@ function createFallback(
 
 export function createChecks(deps: ChecksDeps) {
 	const { cache } = deps;
-	const outage: Outage = { pages: new Map(), suspects: new Set(), failed: false };
+	const outage: Outage = { pages: new Map(), suspects: new Set(), read: false, failed: false };
 	const shutdown = createShutdown();
 
 	/** Un passage : une tâche partagée n'est relue qu'une fois. */
 	function pass() {
-		if (!outage.failed) {
+		if (outage.read && !outage.failed) {
 			outage.pages.clear();
 		}
+		outage.read = false;
 		outage.failed = false;
 		const reads = createReads(deps, outage);
 		const without = createFallback(deps, outage, reads.failure);
@@ -169,6 +176,8 @@ export function createChecks(deps: ChecksDeps) {
 				if (!(error instanceof TransientError)) {
 					throw error;
 				}
+				// Retirée puis remise : elle passe derrière celles qui attendent depuis plus longtemps.
+				outage.suspects.delete(discordId);
 				outage.suspects.add(discordId);
 				return without(candidates);
 			}
@@ -178,7 +187,15 @@ export function createChecks(deps: ChecksDeps) {
 	return {
 		pass,
 		stop: shutdown.stop,
-		isSuspect: (discordId: string): boolean => outage.suspects.has(discordId),
+		/**
+		 * D'abord les personnes sans échec, puis chacune son tour : une page illisible ne retient
+		 * ni les unes ni les autres.
+		 */
+		inOrder(accounts: readonly Account[]): Account[] {
+			const turns = [...outage.suspects];
+			const turn = ({ discordId }: Account) => turns.indexOf(discordId);
+			return [...accounts].sort((one, other) => turn(one) - turn(other));
+		},
 		/** Un nouveau jour : la patience repart de zéro. */
 		reset: (): void => {
 			outage.pages.clear();

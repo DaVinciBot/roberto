@@ -1124,6 +1124,39 @@ describe('une page Notion illisible', () => {
 	});
 });
 
+describe('patience et ordre pendant une panne', () => {
+	it("un passage qui n'a rien pu lire ne relance pas les 2 heures", async () => {
+		const h = await harness();
+		h.store.fail('get', new TransientError('Notion'));
+		await h.tickAt(NINE);
+		const { list } = h.repository.accounts;
+		h.repository.accounts.list = () => Promise.reject(new TransientError('base'));
+		await h.minutes(118);
+		h.repository.accounts.list = list;
+		unreadable(h, 'a');
+
+		await h.minutes(2);
+
+		expect(h.dm().messages).toHaveLength(1);
+		expect(h.dm().messages[0]?.text).toContain('datent');
+	});
+
+	it("sert vite une personne lisible, malgré la page toujours en échec d'une autre", async () => {
+		const h = await harness({ tasks: [adaTask('a'), bobTask('c')] });
+		const repair = unreadable(h, 'a', 'c');
+		// Les deux échouent, un passage chacune : Notion n'est plus relu après un échec.
+		await h.tickAt(NINE);
+		await h.minutes(1);
+		repair();
+		unreadable(h, 'a');
+
+		await h.minutes(2);
+
+		expect(h.dm(BOB.discordId).messages).toHaveLength(1);
+		expect(h.dm(BOB.discordId).messages[0]?.text).not.toContain('datent');
+	});
+});
+
 describe('alertes par sorte et par jour', () => {
 	it('ne recommence pas quand deux codes alternent', async () => {
 		const h = await harness();

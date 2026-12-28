@@ -15,7 +15,7 @@ import { createChecks } from '../reminderChecks.js';
 import { createDayMemory } from '../reminderDay.js';
 import { createDelivery, type DeliveryDeps } from '../reminderDelivery.js';
 import { FAILURE, remind, type PersonDeps } from '../reminderPerson.js';
-import type { Account, TasksRepository } from '../repository.js';
+import type { TasksRepository } from '../repository.js';
 import type { TaskStore } from '../store.js';
 import { createWatch, type Watch, type WatchDeps } from '../watch.js';
 
@@ -50,9 +50,7 @@ function createPass(engine: Engine, checks: ReturnType<typeof createChecks>) {
 		const run = { guild, bureau, today, verify: checks.pass() };
 		const accounts = await repository.accounts.list();
 		memory.keep(accounts);
-		// Qui avait une page illisible passe après les autres, pour ne pas les retenir.
-		const last = ({ discordId }: Account) => Number(checks.isSuspect(discordId));
-		for (const account of [...accounts].sort((one, other) => last(one) - last(other))) {
+		for (const account of checks.inOrder(accounts)) {
 			// Minuit passé, le passage suivant repart du nouveau jour.
 			if (engine.isClosed() || dayOf(now()) !== today) {
 				return false;
