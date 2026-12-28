@@ -15,6 +15,7 @@ Il est toujours demandé par le client.
 - tasks / Créer une tâche : Remplacer les mentions du titre par les noms des salons et des rôles.
 - tasks / tableaux : Retrouver les salons des tableaux.
 - tasks / rappels : Retrouver les salons des pôles et les rôles d'une personne.
+- tasks / menage : Vérifier qu'un compte associé a encore le rôle du bureau.
 
 ## Permissions
 

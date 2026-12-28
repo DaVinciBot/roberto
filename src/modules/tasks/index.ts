@@ -30,6 +30,7 @@ import { createStatusMenu } from './interactions/menus/status.js';
 import { createCreateModal } from './interactions/modals/create.js';
 import { createEditModal } from './interactions/modals/edit.js';
 import { createBoardsJob } from './jobs/boards.js';
+import { createCleanup } from './jobs/cleanup.js';
 import { createReminders } from './jobs/reminders.js';
 import { createSyncJob } from './jobs/sync.js';
 import fr from './locales/fr.json' with { type: 'json' };
@@ -137,6 +138,9 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 	const reminders = createReminders({ ...deps, cache, accounts, boards });
 	services.service.onAssigned(reminders.assigned);
 	const { settings } = deps.repository;
+	const sync = createSyncJob({ cache });
+	const { lastFullLoadDay } = sync;
+	const cleanup = createCleanup({ ...deps, ...services, lastFullLoadDay });
 
 	return {
 		name: 'tasks',
@@ -149,7 +153,7 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 			...consultation.commands
 		],
 		components: [...creation.components, ...consultation.components],
-		jobs: [createSyncJob({ cache }).job, createBoardsJob({ boards, cache }), reminders.job],
+		jobs: [sync.job, createBoardsJob({ boards, cache }), reminders.job, cleanup.job],
 		async start(guild) {
 			const missing = await store.checkSchema();
 			if (missing.length > 0) {
@@ -162,9 +166,10 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 			await cache.load();
 			await boards.start(guild);
 			reminders.start(guild);
+			cleanup.start(guild);
 		},
 		stop: async () => {
-			await Promise.all([reminders.stop(), boards.stop()]);
+			await Promise.all([reminders.stop(), cleanup.stop(), boards.stop()]);
 		}
 	};
 }

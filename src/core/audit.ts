@@ -1,5 +1,8 @@
 /* Journal d'audit : ce que les modules demandent. L'adaptateur l'écrit. */
 
+/** L'auteur d'une action que Roberto fait de lui-même. */
+export const SYSTEM_ACTOR = 'system';
+
 export interface AuditEntry {
 	actorId: string;
 	action: string;

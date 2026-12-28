@@ -161,7 +161,7 @@ describe('commande /compte', () => {
 			'menu status',
 			'modal edit'
 		]);
-		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux', 'rappels']);
+		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux', 'rappels', 'menage']);
 	});
 });
 
