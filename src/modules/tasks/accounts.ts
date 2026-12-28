@@ -7,6 +7,7 @@
 
 import type { AuditEntry, AuditLog } from '../../core/audit.js';
 import type { Account, TasksRepository } from './repository.js';
+import { createWatch, type WatchDeps } from './watch.js';
 
 export interface Accounts {
 	load(): Promise<void>;
@@ -17,12 +18,12 @@ export interface Accounts {
 	unlink(actorId: string, discordId: string): Promise<boolean>;
 }
 
-interface AccountsDeps {
+type AccountsDeps = WatchDeps & {
 	readonly repository: TasksRepository['accounts'];
 	readonly audit: AuditLog;
 	/** Appelé après chaque écriture, même ratée : les noms montrés ont pu changer. */
 	readonly changed?: () => void;
-}
+};
 
 type Entry = Omit<AuditEntry, 'result'>;
 
@@ -37,7 +38,9 @@ function createQueue() {
 }
 
 /** La carte et les écritures qui la tiennent à jour, chacune à son tour. */
-function createLinks(repository: TasksRepository['accounts']) {
+function createLinks(deps: AccountsDeps) {
+	const { repository } = deps;
+	const watch = createWatch(deps, 'tasks/associations');
 	/** Identifiant Discord vers identifiant Notion. */
 	let linked = new Map<string, string>();
 	const inTurn = createQueue();
@@ -45,10 +48,17 @@ function createLinks(repository: TasksRepository['accounts']) {
 	async function reload(): Promise<void> {
 		const accounts = await repository.list();
 		linked = new Map(accounts.map(({ discordId, notionId }) => [discordId, notionId]));
+		watch.ended('tâches : comptes relus');
 	}
 
 	/** En cas d'échec, l'ancienne carte reste et le résultat de l'écriture aussi. */
-	const tryReload = (): Promise<void> => reload().catch(() => undefined);
+	async function tryReload(): Promise<void> {
+		try {
+			await reload();
+		} catch (error) {
+			watch.failed(error, { message: 'tâches : comptes non relus, anciens gardés' });
+		}
+	}
 
 	/** La réponse d'une écriture faite peut s'être perdue : seule la base le sait. */
 	async function orReload<T>(write: () => Promise<T>): Promise<T> {
@@ -86,8 +96,9 @@ function createLinks(repository: TasksRepository['accounts']) {
 	};
 }
 
-export function createAccounts({ repository, audit, changed }: AccountsDeps): Accounts {
-	const links = createLinks(repository);
+export function createAccounts(deps: AccountsDeps): Accounts {
+	const { audit, changed } = deps;
+	const links = createLinks(deps);
 
 	/** Un échec de la base est audité avant de remonter. */
 	async function attempt<T>(entry: () => Entry, run: () => Promise<T>): Promise<T> {

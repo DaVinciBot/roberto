@@ -16,7 +16,7 @@ import {
 	type ModalSubmitInteraction
 } from 'discord.js';
 import type { Alerter } from '../../core/alerter.js';
-import { DataError, describeError, TransientError } from '../../core/errors.js';
+import { DataError, TransientError } from '../../core/errors.js';
 import type { Translate, TranslationKey } from '../../core/i18n.js';
 import type { Logger } from '../../core/logger.js';
 import { replyPrivately, reportFailure } from '../../discord/replies.js';
@@ -28,6 +28,7 @@ import { checkDraft, type Checked, type Draft, type Drafts } from './drafts.js';
 import { CREATED_UNREADABLE, type TaskService } from './service.js';
 import { confirmation } from './views/confirmation.js';
 import { createForm } from './views/forms.js';
+import type { Watch } from './watch.js';
 
 export interface CreationDeps {
 	readonly service: TaskService;
@@ -38,6 +39,8 @@ export interface CreationDeps {
 	readonly alerter: Alerter;
 	readonly logger: Logger;
 	readonly now: () => Date;
+	/** Notion muet pendant une action : une alerte par panne. Ses refus alertent chacun. */
+	readonly outages: Readonly<Record<'create' | 'status' | 'edit' | 'description', Watch>>;
 }
 
 type Answered = ChatInputCommandInteraction | ModalSubmitInteraction;
@@ -102,7 +105,8 @@ async function replyUncreated(
 	t: Translate
 ): Promise<void> {
 	if (error instanceof TransientError) {
-		deps.logger.warn({ err: describeError(error) }, 'tâches : création sans réponse de Notion');
+		const message = 'tâches : création sans réponse de Notion';
+		deps.outages.create.failed(error, { message, userId: interaction.user.id });
 		await replyWithRetry(deps, interaction, { text: t('tasks:create.noAnswer'), draft }, t);
 		return;
 	}
@@ -114,12 +118,6 @@ async function replyUncreated(
 		exists
 			? replyPrivately(interaction, t('tasks:create.unreadable'))
 			: replyWithRetry(deps, interaction, { text: t('tasks:create.refused'), draft }, t);
-	// Une relecture restée sans réponse n'est qu'une panne passagère : pas d'alerte.
-	if (exists && error.cause instanceof TransientError) {
-		deps.logger.warn({ err: describeError(error.cause) }, 'tâches : tâche créée non relue');
-		await answer();
-		return;
-	}
 	// Comme le routeur pour une erreur imprévue : journal et alerte, sans contenu.
 	await reportFailure(deps, { source: 'tasks/create', error }, answer);
 }
@@ -146,6 +144,7 @@ export async function createFromDraft(
 		await replyUncreated(deps, interaction, { error, draft }, t);
 		return;
 	}
+	deps.outages.create.ended();
 	const context = { accounts, members: cache.members(), poles: cache.poles() };
 	const { content, components } = confirmation(task, context, t);
 	await interaction.followUp({

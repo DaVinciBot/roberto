@@ -5,7 +5,7 @@
 
 import type { Guild, TextChannel } from 'discord.js';
 import { createAdministration, reload, type InstallResult } from './boardAdmin.js';
-import { createPublisher, createSender, type Sender } from './boardPublisher.js';
+import { createPublisher, createSender, NOT_READ, type Sender } from './boardPublisher.js';
 import {
 	createLocks,
 	createRendering,
@@ -14,6 +14,7 @@ import {
 	type Lock,
 	type State
 } from './boardState.js';
+import { createWatch, type WatchDeps } from './watch.js';
 
 export type { InstallResult } from './boardAdmin.js';
 
@@ -76,6 +77,10 @@ async function load({ repository }: BoardsDeps, state: State): Promise<void> {
 	}
 }
 
+/** Plus aucun tableau n'attend un nouvel essai, ni une relecture. */
+const isSettled = ({ boards, unread }: State): boolean =>
+	unread.size === 0 && [...boards.values()].every(({ retryAt }) => retryAt === undefined);
+
 /** D'abord les pôles à relire, puis les tableaux en échec dont le délai est passé. */
 function createRetry(
 	{ deps, state }: { deps: BoardsDeps; state: State },
@@ -85,8 +90,10 @@ function createRetry(
 	return async (now: Date): Promise<void> => {
 		await Promise.all(
 			[...state.unread].map((poleId) =>
-				// La base ne répond toujours pas : le pôle reste à relire.
-				lock(poleId, () => reload(deps, state, poleId)).catch(() => undefined)
+				lock(poleId, () => reload(deps, state, poleId)).catch((error: unknown) => {
+					// Le pôle reste à relire.
+					deps.watch.failed(error, { message: NOT_READ, poleId });
+				})
 			)
 		);
 		const due = [...state.boards].filter(
@@ -96,10 +103,14 @@ function createRetry(
 			board.scheduled = true;
 		}
 		await refresh(due.map(([poleId]) => poleId));
+		if (isSettled(state)) {
+			deps.watch.ended('tâches : tableaux de nouveau à jour');
+		}
 	};
 }
 
-export function createBoards(deps: BoardsDeps): Boards {
+export function createBoards(given: Omit<BoardsDeps, 'watch'> & WatchDeps): Boards {
+	const deps: BoardsDeps = { ...given, watch: createWatch(given, 'tasks/publication') };
 	const state: State = { boards: new Map(), unread: new Set() };
 	const lock = createLocks();
 	const send = createSender(deps);
@@ -116,8 +127,9 @@ export function createBoards(deps: BoardsDeps): Boards {
 	return {
 		...createAdministration({ deps, state, send }, lock, refresh),
 		async start(guild) {
-			state.guild = guild;
 			await load(deps, state);
+			// Après la lecture : un démarrage raté ne publie rien.
+			state.guild = guild;
 			void refreshAll();
 		},
 		refresh,

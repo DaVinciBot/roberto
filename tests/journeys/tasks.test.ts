@@ -175,9 +175,15 @@ describe('Notion en panne puis rétabli', () => {
 		world.notion.down();
 		await world.minutes(3);
 		expect(world.inbox(ADA.discordId)).toHaveLength(1);
-		// Une alerte par panne de lecture, et aucune autre.
-		expect(world.alerts()).toHaveLength(2);
-		expect(world.alerts().every((alert) => alert.includes('tasks/lecture'))).toBe(true);
+		// Une alerte par panne et par fonction touchée, et aucune autre.
+		expect(world.alerts().map((alert) => /Source : `(.*)`/.exec(alert)?.[1])).toEqual([
+			'tasks/lecture',
+			'tasks/create',
+			'tasks/fiche',
+			'tasks/status',
+			'tasks/lecture',
+			'tasks/envoi-rappels'
+		]);
 		world.expectNoContent(contents);
 	});
 });

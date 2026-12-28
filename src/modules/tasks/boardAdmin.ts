@@ -10,10 +10,16 @@ import {
 	type TextChannel
 } from 'discord.js';
 import type { AuditEntry } from '../../core/audit.js';
-import { describeError } from '../../core/errors.js';
 import type { PermissionName } from '../../core/permissions.js';
 import { PERMISSION_BITS } from '../../discord/definitions.js';
-import { deleteQuietly, fingerprint, type LiveBoard, type Sender } from './boardPublisher.js';
+import {
+	deleteQuietly,
+	fingerprint,
+	NOT_DELETED,
+	NOT_READ,
+	type LiveBoard,
+	type Sender
+} from './boardPublisher.js';
 import { createRendering, poleOf, type BoardsDeps, type Lock, type State } from './boardState.js';
 
 export type InstallResult =
@@ -48,20 +54,19 @@ function refusal(
 	return owner === undefined || owner === poleId ? undefined : 'channelTaken';
 }
 
-/** Le message d'un tableau retiré ou déplacé ; son échec est seulement journalisé. */
-async function discard({ logger }: BoardsDeps, state: State, board: LiveBoard): Promise<void> {
+/** Le message d'un tableau retiré ou déplacé ; son échec est signalé, sans remonter. */
+async function discard({ watch }: BoardsDeps, state: State, board: LiveBoard): Promise<void> {
 	try {
 		const channel = await state.guild?.channels.fetch(board.channelId);
 		if (channel?.isTextBased()) {
-			await deleteQuietly(logger, channel, board.messageId);
+			await deleteQuietly(watch, channel, board.messageId);
 		}
 	} catch (error) {
 		// Un salon qui n'existe plus n'a plus de message.
 		if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownChannel) {
 			return;
 		}
-		const context = { channelId: board.channelId, err: describeError(error) };
-		logger.warn(context, 'tâches : message de tableau non supprimé');
+		watch.failed(error, { message: NOT_DELETED, channelId: board.channelId });
 	}
 }
 
@@ -124,7 +129,10 @@ function createInTurn({ deps, state }: { deps: BoardsDeps; state: State }, lock:
 				try {
 					return await run();
 				} catch (error) {
-					await reload(deps, state, poleId).catch(() => void state.unread.add(poleId));
+					await reload(deps, state, poleId).catch((failure: unknown) => {
+						state.unread.add(poleId);
+						deps.watch.failed(failure, { message: NOT_READ, poleId });
+					});
 					throw error;
 				}
 			})

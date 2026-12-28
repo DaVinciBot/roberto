@@ -4,6 +4,7 @@ import { TransientError } from '../../../src/core/errors.js';
 import { createAccounts } from '../../../src/modules/tasks/accounts.js';
 import { createMemoryRepository } from '../../support/memoryRepository.js';
 import { deferred, settle } from '../../support/memoryStore.js';
+import { moduleDeps } from '../../support/modules.js';
 
 const ada = { discordId: '4000', notionId: 'notion-ada' };
 
@@ -11,6 +12,7 @@ function setup() {
 	const entries: AuditEntry[] = [];
 	const repository = createMemoryRepository().accounts;
 	const accounts = createAccounts({
+		...moduleDeps,
 		repository,
 		audit: { record: (entry) => Promise.resolve(void entries.push(entry)) }
 	});
@@ -121,6 +123,7 @@ describe('une opération à la fois', () => {
 	it("n'attend pas l'audit, et un échec ne bloque pas la suivante", async () => {
 		const repository = createMemoryRepository().accounts;
 		const accounts = createAccounts({
+			...moduleDeps,
 			repository,
 			audit: { record: () => new Promise<void>(() => undefined) }
 		});

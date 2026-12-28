@@ -13,7 +13,6 @@ export type BoardsDeps = PublisherDeps & {
 	readonly cache: Pick<TaskCache, 'all' | 'poles' | 'members' | 'stale' | 'updatedAt'>;
 	readonly accounts: Pick<Accounts, 'discordIdOf'>;
 	readonly audit: AuditLog;
-	readonly now: () => Date;
 	readonly t: Translate;
 	readonly allowedCategoryIds: readonly string[];
 	readonly bureauRoleId: string;

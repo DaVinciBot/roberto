@@ -4,7 +4,7 @@
  */
 
 import { MessageFlags, type ModalSubmitInteraction } from 'discord.js';
-import { DataError, describeError, TransientError } from '../../../../core/errors.js';
+import { DataError, TransientError } from '../../../../core/errors.js';
 import type { Translate } from '../../../../core/i18n.js';
 import {
 	defineComponent,
@@ -45,7 +45,8 @@ async function replyUnsaved(
 		return replyWithRetry(deps, interaction, { text, draft, extra }, t);
 	};
 	if (error instanceof TransientError) {
-		deps.logger.warn({ err: describeError(error) }, 'tâches : modification sans réponse de Notion');
+		const message = 'tâches : modification sans réponse de Notion';
+		deps.outages.edit.failed(error, { message, userId: interaction.user.id });
 		await answer(t('tasks:edit.noAnswer'));
 		return;
 	}
@@ -74,6 +75,7 @@ async function save(
 		await replyUnsaved(deps, interaction, { error, request }, t);
 		return;
 	}
+	deps.outages.edit.ended();
 	const message = await cardMessage(deps, task, t, { reread: true });
 	const note = t(outcome.unchanged ? 'tasks:edit.unchanged' : 'tasks:edit.done');
 	const content = [note, message.content].filter(Boolean).join('\n');

@@ -12,6 +12,7 @@ import {
 	createRemindersHarness,
 	timeout
 } from '../../support/remindersHarness.js';
+import { plugWebhook } from '../../support/webhook.js';
 
 /** Les tâches finies sont vues le 28 décembre, au démarrage. */
 const done = (id: string, fields: Partial<Task> = {}): Task =>
@@ -171,7 +172,7 @@ describe('archivage', () => {
 		await expect(h.statusOf('t1')).resolves.toBe('Archivée');
 		expect(purge).toHaveBeenCalledTimes(1);
 		expect(h.purge).toHaveBeenCalledTimes(1);
-		expect(h.alert).not.toHaveBeenCalled();
+		expect(h.alert).toHaveBeenCalledTimes(1);
 	});
 
 	it('alerte une seule fois par jour sur un échec inattendu', async () => {
@@ -220,6 +221,56 @@ describe('moment du passage', () => {
 		await h.clean('2027-01-04T09:00:00Z');
 		expect(h.store.count('update')).toBe(1);
 		expect(h.purge).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('pannes du ménage', () => {
+	it('une étape muette toute la journée alerte une fois, puis chaque jour', async () => {
+		const h = await createHarness();
+		const webhook = plugWebhook(h);
+		h.clock.now = new Date(morning('2027-01-04'));
+		vi.spyOn(h.repository.reminders, 'purgeBefore').mockRejectedValue(
+			new TransientError('titre confidentiel', '503')
+		);
+
+		await h.job('sync');
+		for (let hour = 4; hour < 22; hour += 1) {
+			await h.clean(`2027-01-04T${String(hour).padStart(2, '0')}:00:00Z`);
+		}
+		expect(webhook.kinds()).toEqual(['tasks/menage TransientError 503']);
+
+		await h.night('2027-01-05');
+		expect(webhook.kinds()).toHaveLength(2);
+		expect(`${webhook.received().join()}${h.output()}`).not.toContain('confidentiel');
+	});
+
+	it('une alerte perdue repart le lendemain', async () => {
+		const h = await createHarness();
+		const webhook = plugWebhook(h);
+		h.guildRoles.clear();
+		webhook.answer(500);
+		await h.night('2027-01-04');
+		webhook.answer(204);
+		await h.clean('2027-01-04T09:00:00Z');
+		expect(webhook.kinds()).toEqual([]);
+
+		await h.night('2027-01-05');
+
+		expect(webhook.kinds()).toEqual(['tasks/menage DataError bureau_role_missing']);
+	});
+
+	it('dix tâches refusées font une alerte, et dix lignes au journal', async () => {
+		const ids = Array.from({ length: 10 }, (_, index) => `t${String(index)}`);
+		const h = await createHarness(ids.map((id) => done(id)));
+		const webhook = plugWebhook(h);
+		ids.forEach(() => {
+			h.store.fail('update', new DataError('refus', 'validation_error'));
+		});
+
+		await h.night('2027-01-04');
+
+		expect(webhook.kinds()).toEqual(['tasks/menage DataError validation_error']);
+		expect(h.output().split('archivage en échec')).toHaveLength(11);
 	});
 });
 
@@ -282,7 +333,7 @@ describe('départs', () => {
 
 		expect(h.markLeft).not.toHaveBeenCalledWith(CAROL.discordId, expect.anything());
 		await expect(h.linked()).resolves.toEqual([ADA.discordId, CAROL.discordId]);
-		expect(h.alert).not.toHaveBeenCalled();
+		expect(h.alert).toHaveBeenCalledTimes(1);
 
 		h.failures.clear();
 		await h.clean('2027-03-01T04:05:00Z');

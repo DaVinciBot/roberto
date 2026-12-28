@@ -3,11 +3,11 @@
  * tout le passage ; 2 heures après le plus ancien échec en cours, le cache part avec son heure.
  */
 
-import { describeError, TransientError } from '../../core/errors.js';
-import type { Logger } from '../../core/logger.js';
+import { TransientError } from '../../core/errors.js';
 import type { TaskCache } from './cache.js';
 import type { Task } from './domain/task.js';
 import type { TaskStore } from './store.js';
+import type { Watch } from './watch.js';
 
 export const MAX_CHECKED = 20;
 const PATIENCE_MS = 2 * 3_600_000;
@@ -22,7 +22,7 @@ interface ChecksDeps {
 	readonly store: Pick<TaskStore, 'get'>;
 	readonly cache: Pick<TaskCache, 'remove' | 'updatedAt'>;
 	readonly now: () => Date;
-	readonly logger: Logger;
+	readonly watch: Pick<Watch, 'failed'>;
 }
 
 const STOPPED = Symbol('arrêt');
@@ -109,9 +109,9 @@ function createReads({ store, now }: ChecksDeps, outage: Outage) {
 	};
 }
 
-/** Le cache daté après 2 heures ; sinon rien, et une ligne au journal par passage. */
+/** Le cache daté après 2 heures ; sinon rien, et un signalement par passage. */
 function createFallback(
-	{ cache, now, logger }: ChecksDeps,
+	{ cache, now, watch }: ChecksDeps,
 	outage: Outage,
 	failure: () => TransientError | undefined
 ) {
@@ -123,8 +123,8 @@ function createFallback(
 		}
 		if (!warned) {
 			warned = true;
-			const err = describeError(failure());
-			logger.warn({ err }, 'tâches : rappels reportés, Notion ne répond pas');
+			const message = 'tâches : rappels reportés, Notion ne répond pas';
+			watch.failed(failure(), { message, pages: outage.pages.size });
 		}
 		return undefined;
 	};

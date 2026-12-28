@@ -4,17 +4,15 @@
  * échouent sont gardées pour la prochaine relecture.
  */
 
-import { describeError, TransientError } from '../../core/errors.js';
-import type { Logger } from '../../core/logger.js';
+import { TransientError } from '../../core/errors.js';
 import { dayOf } from './domain/dates.js';
 import type { Day, Status } from './domain/task.js';
 import type { TasksRepository } from './repository.js';
+import { createWatch, type WatchDeps } from './watch.js';
 
-export interface CompletionDeps {
+export type CompletionDeps = WatchDeps & {
 	readonly completions: TasksRepository['completions'];
-	readonly now: () => Date;
-	readonly logger: Logger;
-}
+};
 
 /** Ce qui reste à écrire pour une tâche : l'oubli d'abord, puis le jour vu finie. */
 interface Need {
@@ -74,18 +72,16 @@ function createPending(
 	return { pending, sendPending, add };
 }
 
-export function createCompletionLog({ completions, now, logger }: CompletionDeps) {
+export function createCompletionLog(deps: CompletionDeps) {
+	const { completions, now } = deps;
+	const watch = createWatch(deps, 'tasks/fins');
 	let tail = Promise.resolve();
 	let scheduled = false;
-	let failing = false;
 	/** La réconciliation demandée et pas encore faite. */
 	let stillDone: ((taskId: string) => boolean) | undefined;
 
 	function report(error: unknown): void {
-		if (!failing) {
-			failing = true;
-			logger.warn({ err: describeError(error) }, 'tâches : suivi des fins en échec');
-		}
+		watch.failed(error, { message: 'tâches : suivi des fins en échec' });
 	}
 
 	const { pending, sendPending, add } = createPending(completions, report);
@@ -116,8 +112,10 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 		if ((await sendPending()) && stillDone) {
 			await reconcileNow(stillDone);
 		}
-		// Une panne est annoncée une fois, jusqu'à ce que tout soit parti.
-		failing &&= pending.size > 0 || stillDone !== undefined;
+		// La panne dure jusqu'à ce que tout soit parti.
+		if (pending.size === 0 && !stillDone) {
+			watch.ended('tâches : suivi des fins rétabli');
+		}
 	}
 
 	function flush(): void {

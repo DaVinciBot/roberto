@@ -3,14 +3,13 @@
  * ou retirée pendant une lecture garde son état, plus récent que la réponse.
  */
 
-import type { Alerter } from '../../core/alerter.js';
-import { DataError, describeError, TransientError } from '../../core/errors.js';
-import { newReference } from '../../core/reference.js';
+import { DataError, TransientError } from '../../core/errors.js';
 import { createCompletionLog, type CompletionDeps } from './completionLog.js';
 import { sameTask } from './domain/changes.js';
 import type { Task } from './domain/task.js';
 import { createListeners } from './listeners.js';
 import type { Named, TaskStore } from './store.js';
+import { createWatch } from './watch.js';
 
 /** Notion arrondit les dates à la minute : la lecture suivante recouvre la précédente. */
 const OVERLAP_MS = 120_000;
@@ -35,7 +34,10 @@ export interface TaskCache {
 	 * un retour de Notion l'est aussitôt.
 	 */
 	readonly stale: boolean;
-	/** Plusieurs lectures en un passage : un aller-retour de `stale` ne se voit pas. */
+	/**
+	 * Plusieurs lectures en un passage : à jour, périmé puis à jour ne se voit pas.
+	 * L'inverse, périmé, à jour puis périmé, s'annonce deux fois.
+	 */
 	pass(run: () => Promise<void>): Promise<void>;
 	/** Reçoit les anciens et les nouveaux pôles des tâches changées. */
 	onChange(listener: (poleIds: ReadonlySet<string>) => void): void;
@@ -43,7 +45,7 @@ export interface TaskCache {
 	onStaleChange(listener: () => void): void;
 }
 
-type CacheDeps = CompletionDeps & { readonly store: TaskStore; readonly alerter: Alerter };
+type CacheDeps = CompletionDeps & { readonly store: TaskStore };
 
 /** Applique une lecture réussie et note les pôles touchés. */
 type Commit = (changed: Set<string>) => void;
@@ -52,7 +54,7 @@ function createEntries(deps: CacheDeps) {
 	const tasks = new Map<string, Task>();
 	const completions = createCompletionLog(deps);
 	const listeners = createListeners<[ReadonlySet<string>]>(
-		deps.logger,
+		deps,
 		'tâches : abonné aux changements en échec'
 	);
 
@@ -136,38 +138,9 @@ function createFetches({ deps: { store }, entries, snapshot, written }: ReadCont
 	return { fetchAll, fetchChanged };
 }
 
-/**
- * Au journal et aux mainteneurs, avec la même référence (ADR 0007), une fois par sorte
- * d'erreur dans une panne ; puis sa fin, au journal.
- */
-function createReport({ logger, alerter }: CacheDeps) {
-	const reported = new Set<string>();
-
-	return {
-		failed(error: unknown): void {
-			const described = describeError(error);
-			const kind = `${described.name}|${String(described.code)}`;
-			if (reported.has(kind)) {
-				return;
-			}
-			reported.add(kind);
-			const reference = newReference();
-			logger.warn({ reference, err: described }, 'tâches : lecture de Notion en échec');
-			// Sans l'attendre : la lecture suivante n'a pas à patienter.
-			void alerter.alert({ source: 'tasks/lecture', error, reference }).catch(() => undefined);
-		},
-		ended(): void {
-			if (reported.size > 0) {
-				reported.clear();
-				logger.info('tâches : lecture de Notion rétablie');
-			}
-		}
-	};
-}
-
 /** L'état des lectures : périmé ou non, et la panne signalée. */
 function createOutage(deps: CacheDeps, snapshot: Snapshot) {
-	const report = createReport(deps);
+	const watch = createWatch(deps, 'tasks/lecture');
 	let loadFailing = false;
 
 	return {
@@ -175,7 +148,7 @@ function createOutage(deps: CacheDeps, snapshot: Snapshot) {
 		succeeded: (full: boolean): void => {
 			loadFailing &&= !full;
 			if (!loadFailing) {
-				report.ended();
+				watch.ended('tâches : lecture de Notion rétablie');
 			}
 			snapshot.stale = false;
 		},
@@ -189,17 +162,18 @@ function createOutage(deps: CacheDeps, snapshot: Snapshot) {
 			if (mayReject || !(error instanceof TransientError || error instanceof DataError)) {
 				throw error;
 			}
-			report.failed(error);
+			watch.failed(error, { message: 'tâches : lecture de Notion en échec' });
 		}
 	};
 }
 
 /**
- * `stale` tel qu'on le voit du dehors : un aller-retour au cours d'un passage ne se voit
- * pas. Le retour de Notion, lui, s'annonce aussitôt, avant les changements qu'il apporte.
+ * `stale` tel qu'on le voit du dehors : au cours d'un passage, un échec aussitôt rattrapé
+ * ne se voit pas. Le retour de Notion, lui, s'annonce sans attendre la fin du passage,
+ * avant les changements qu'il apporte, même si l'échec suivant le dément.
  */
-function createStaleness(logger: CacheDeps['logger'], snapshot: Snapshot) {
-	const listeners = createListeners<[]>(logger, "tâches : abonné à l'état des lectures en échec");
+function createStaleness(deps: CacheDeps, snapshot: Snapshot) {
+	const listeners = createListeners<[]>(deps, "tâches : abonné à l'état des lectures en échec");
 	let announced = snapshot.stale;
 	let passes = 0;
 
@@ -294,7 +268,7 @@ export function createTaskCache(deps: CacheDeps): TaskCache {
 		stale: false
 	};
 	const written = new Set<string>();
-	const staleness = createStaleness(deps.logger, snapshot);
+	const staleness = createStaleness(deps, snapshot);
 	const context = { deps, entries, snapshot, written };
 	const { load, refresh } = createReads(context, staleness.announce);
 

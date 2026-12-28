@@ -10,12 +10,10 @@ import {
 	type GuildTextBasedChannel
 } from 'discord.js';
 import { randomBytes } from 'node:crypto';
-import type { Alerter } from '../../core/alerter.js';
-import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
-import { newReference } from '../../core/reference.js';
 import type { Board, TasksRepository } from './repository.js';
 import type { MessagePayload } from './views/board.js';
+import type { Watch } from './watch.js';
 
 /** Un tableau enregistré, et ce que Discord en montre. */
 export interface LiveBoard {
@@ -23,8 +21,6 @@ export interface LiveBoard {
 	messageId: string;
 	/** Le contenu de la dernière publication réussie. */
 	published?: string | undefined;
-	/** Le manque d'accès a déjà été signalé. */
-	alerted?: boolean;
 	/** Après un échec : l'instant à partir duquel réessayer. */
 	retryAt?: number | undefined;
 	/** Les échecs depuis la dernière réussite : ils espacent les essais. */
@@ -39,9 +35,10 @@ export interface LiveBoard {
 
 export interface PublisherDeps {
 	readonly repository: TasksRepository['boards'];
-	readonly alerter: Alerter;
 	readonly logger: Logger;
 	readonly now: () => Date;
+	/** Une panne dure tant qu'un tableau attend un nouvel essai. */
+	readonly watch: Watch;
 }
 
 /**
@@ -54,6 +51,10 @@ const LONG_DELAY_MS = 900_000;
 const backoff = (failures: number): number =>
 	failures > 1 ? Math.min(2 ** (failures - 1) * 60_000, LONG_DELAY_MS) : 0;
 
+export const NOT_DELETED = 'tâches : message de tableau non supprimé';
+export const NOT_READ = 'tâches : tableau non relu';
+const NOT_UPDATED = 'tâches : tableau non mis à jour';
+
 export const fingerprint = ({ embeds }: MessagePayload): string => JSON.stringify(embeds);
 
 const codeOf = (error: unknown): unknown =>
@@ -61,7 +62,7 @@ const codeOf = (error: unknown): unknown =>
 
 /** Un message déjà disparu n'est pas un échec. */
 export async function deleteQuietly(
-	logger: Logger,
+	watch: Watch,
 	channel: GuildTextBasedChannel,
 	messageId: string
 ): Promise<void> {
@@ -72,8 +73,7 @@ export async function deleteQuietly(
 		if (code === RESTJSONErrorCodes.UnknownMessage || code === RESTJSONErrorCodes.UnknownChannel) {
 			return;
 		}
-		const context = { channelId: channel.id, err: describeError(error) };
-		logger.warn(context, 'tâches : message de tableau non supprimé');
+		watch.failed(error, { message: NOT_DELETED, channelId: channel.id });
 	}
 }
 
@@ -88,7 +88,7 @@ export interface SentBoard {
  * resté sans réponse : un « nonce » imposé évite à Discord d'en créer deux messages. Après un
  * échec incertain, l'essai suivant dans le même salon reprend le même.
  */
-export function createSender({ repository, logger }: PublisherDeps) {
+export function createSender({ repository, watch }: PublisherDeps) {
 	/** Par pôle, l'envoi dont le sort est inconnu. */
 	const unsure = new Map<string, { channelId: string; nonce: string }>();
 
@@ -121,8 +121,7 @@ export function createSender({ repository, logger }: PublisherDeps) {
 			await channel.messages.edit(messageId, payload);
 			return true;
 		} catch (error) {
-			const context = { channelId: channel.id, err: describeError(error) };
-			logger.warn(context, 'tâches : tableau non mis à jour');
+			watch.failed(error, { message: NOT_UPDATED, channelId: channel.id });
 			return false;
 		}
 	}
@@ -139,7 +138,7 @@ export function createSender({ repository, logger }: PublisherDeps) {
 		try {
 			await repository.save(board);
 		} catch (error) {
-			await deleteQuietly(logger, channel, id);
+			await deleteQuietly(watch, channel, id);
 			unsaved?.();
 			throw error;
 		}
@@ -173,7 +172,7 @@ async function push(
 
 /** Ce qu'un échec change au tableau : le retrait, ou la date du prochain essai. */
 function createFailures(
-	{ repository, alerter, logger, now }: PublisherDeps,
+	{ repository, logger, now, watch }: PublisherDeps,
 	boards: Map<string, LiveBoard>
 ) {
 	/** Sans audit : personne n'a agi. */
@@ -209,19 +208,14 @@ function createFailures(
 			await drop(poleId, board.channelId);
 			return;
 		}
-		const context = { poleId, channelId: board.channelId, err: describeError(error) };
-		logger.warn(context, 'tâches : tableau non mis à jour');
-		if (denied && !board.alerted) {
-			board.alerted = true;
-			await alerter.alert({ source: 'tasks/tableau', error, reference: newReference() });
-		}
+		watch.failed(error, { message: NOT_UPDATED, poleId, channelId: board.channelId });
 	}
 
 	return { drop, failed };
 }
 
 export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoard>, send: Sender) {
-	const { logger, now } = deps;
+	const { now, watch } = deps;
 	const { drop, failed } = createFailures(deps, boards);
 
 	/** `render` rend rien quand le pôle n'est pas connu : le message reste tel quel. */
@@ -256,13 +250,11 @@ export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoa
 			});
 			board.published = fresh ? fingerprint(payload) : undefined;
 			board.retryAt = fresh ? undefined : now().getTime();
-			board.alerted = false;
 			board.failures = undefined;
 			board.holdUntil = undefined;
 		} catch (error) {
 			await failed({ poleId, board, scheduled }, error).catch((failure: unknown) => {
-				const context = { poleId, err: describeError(failure) };
-				logger.warn(context, 'tâches : échec du tableau non traité');
+				watch.failed(failure, { message: 'tâches : échec du tableau non traité', poleId });
 			});
 		}
 	}

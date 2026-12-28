@@ -12,13 +12,13 @@ import { dayOf, hourOf } from './domain/dates.js';
 import { destinationsOf, dueForReminder, type DestinationKey } from './domain/reminders.js';
 import { effectiveSettings, type BureauSettings } from './domain/settings.js';
 import type { Day, Task } from './domain/task.js';
-import type { Alarm } from './reminderAlarm.js';
 import type { Attempts } from './reminderAttempts.js';
 import { MAX_CHECKED, type Checked, type Verify } from './reminderChecks.js';
 import type { DayMemory } from './reminderDay.js';
 import { nonceOf, type Delivery, type Post } from './reminderDelivery.js';
 import type { Account, TasksRepository } from './repository.js';
 import { renderReminder } from './views/reminder.js';
+import type { Watch } from './watch.js';
 
 /** Sans le rôle, la personne n'est revérifiée qu'au bout d'une heure. */
 const NO_ROLE_MINUTES = 60;
@@ -31,7 +31,7 @@ export interface PersonDeps {
 	readonly boards: Pick<Boards, 'channelOfPole'>;
 	readonly attempts: Attempts;
 	readonly delivery: Delivery;
-	readonly alarm: Alarm;
+	readonly watch: Pick<Watch, 'failed'>;
 	readonly memory: DayMemory;
 	readonly t: Translate;
 	readonly now: () => Date;
@@ -140,7 +140,7 @@ async function sendOne(
 	run: Run,
 	{ person, sending }: { person: Person; sending: Sending }
 ): Promise<void> {
-	const { attempts, delivery, alarm } = deps;
+	const { attempts, delivery, watch } = deps;
 	const { discordId } = person.account;
 	const { member, destination } = sending;
 	try {
@@ -149,7 +149,7 @@ async function sendOne(
 			return prepare(deps, run, { person, sending, post });
 		});
 	} catch (error) {
-		await alarm.failed(error, { userId: discordId, message: FAILURE });
+		watch.failed(error, { message: FAILURE, userId: discordId });
 	}
 }
 

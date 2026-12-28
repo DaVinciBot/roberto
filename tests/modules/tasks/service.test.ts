@@ -128,7 +128,11 @@ describe('tâche créée mais illisible', () => {
 		expect(h.assigned).not.toHaveBeenCalled();
 		expect(h.store.count('get')).toBe(1);
 		expect(h.warn).toHaveBeenCalledWith(
-			{ err: { name: 'TransientError' } },
+			{
+				taskId: 'page-7',
+				reference: expect.any(String) as string,
+				err: { name: 'TransientError' }
+			},
 			'tâches : tâche illisible non relue'
 		);
 		expect(JSON.stringify(h.warn.mock.calls)).not.toContain('confidentiel');

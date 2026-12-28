@@ -297,7 +297,7 @@ describe('échecs', () => {
 		await h.minutes(10);
 
 		expect(h.alert).toHaveBeenCalledTimes(1);
-		expect(h.alert.mock.calls[0]).toMatchObject([{ source: 'tasks/rappels' }]);
+		expect(h.alert.mock.calls[0]).toMatchObject([{ source: 'tasks/envoi-rappels' }]);
 		expect(h.output()).not.toContain('Titre');
 
 		h.dm().fail(apiError(50013));
@@ -326,13 +326,14 @@ describe('échecs', () => {
 		expect(h.dm().messages).toEqual([]);
 	});
 
-	it("n'alerte pas pour une panne passagère", async () => {
+	it('alerte dès le premier échec, même passager', async () => {
 		const h = await harness();
 		h.dm().fail(apiError(0, 503));
 		await h.tickAt(NINE);
+		expect(h.alert).toHaveBeenCalledOnce();
 		await h.minutes(1);
 
-		expect(h.alert).not.toHaveBeenCalled();
+		expect(h.alert).toHaveBeenCalledOnce();
 		expect(h.dm().messages).toHaveLength(1);
 	});
 
@@ -366,7 +367,7 @@ describe('échecs', () => {
 		expect(h.dm().messages).toHaveLength(1);
 		// La dernière lecture réussie : le démarrage, à 8 h 59.
 		expect(h.dm().messages[0]?.text).toContain('ces données datent de 08:59');
-		expect(h.alert).not.toHaveBeenCalled();
+		expect(h.alert).toHaveBeenCalledOnce();
 	});
 
 	it('reprend les 2 heures de patience chaque jour', async () => {
@@ -423,7 +424,8 @@ describe('jamais deux fois', () => {
 		await h.minutes(1);
 
 		expect(h.dm().messages).toHaveLength(1);
-		expect(h.alert).not.toHaveBeenCalled();
+		// Un essai raté, une panne : ni l'écriture ni sa correction n'alertent deux fois.
+		expect(h.alert).toHaveBeenCalledOnce();
 	});
 
 	it("réessaie un envoi refusé même si la base ne note pas l'échec", async () => {
@@ -1079,7 +1081,7 @@ describe('une page Notion illisible', () => {
 			expect(served(h, id)).toHaveLength(1);
 			expect(served(h, id)[0]).toContain('datent');
 		}
-		expect(h.alert).not.toHaveBeenCalled();
+		expect(h.alert).toHaveBeenCalledOnce();
 	});
 
 	it('une panne de toutes les pages se compte depuis son début', async () => {

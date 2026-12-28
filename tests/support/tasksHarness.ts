@@ -32,8 +32,9 @@ export function createTasksHarness(initial: readonly Task[] = []) {
 			return Promise.resolve();
 		}
 	};
-	const cache = createTaskCache({ store, completions, now, logger, alerter: { alert } });
-	const service = createTaskService({ store, cache, audit, logger });
+	const watched = { now, logger, alerter: { alert } };
+	const cache = createTaskCache({ ...watched, store, completions });
+	const service = createTaskService({ ...watched, store, cache, audit });
 	const changes: string[][] = [];
 	cache.onChange((poleIds) => {
 		changes.push([...poleIds].sort());

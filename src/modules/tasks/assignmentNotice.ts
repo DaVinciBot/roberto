@@ -7,16 +7,16 @@ import type { Accounts } from './accounts.js';
 import { dayOf } from './domain/dates.js';
 import { effectiveSettings, type BureauSettings } from './domain/settings.js';
 import { isOpen, type Task } from './domain/task.js';
-import type { Alarm } from './reminderAlarm.js';
 import { nonceOf, type Delivery } from './reminderDelivery.js';
 import type { TasksRepository } from './repository.js';
 import { renderAssignment } from './views/reminder.js';
+import type { Watch } from './watch.js';
 
 export interface NoticeDeps {
 	readonly repository: Pick<TasksRepository, 'settings'>;
 	readonly accounts: Pick<Accounts, 'discordIdOf'>;
 	readonly delivery: Delivery;
-	readonly alarm: Alarm;
+	readonly watch: Watch;
 	readonly t: Translate;
 	readonly now: () => Date;
 	/** L'arrêt a commencé : plus rien ne part. */
@@ -30,31 +30,33 @@ export interface Assignment {
 	readonly actorId: string;
 }
 
+/** Dit si l'avis est parti. */
 async function notify(
 	deps: NoticeDeps,
 	{ guild, task }: Assignment,
 	{ discordId, bureau }: { discordId: string; bureau: BureauSettings }
-): Promise<void> {
+): Promise<boolean> {
 	const { repository, delivery, t, now } = deps;
 	const settings = effectiveSettings(bureau, await repository.settings.member(discordId));
 	if (!settings.enabled || !settings.assignmentNotice) {
-		return;
+		return false;
 	}
 	const member = await delivery.bureauMember(guild, discordId);
 	if (!member) {
-		return;
+		return false;
 	}
 	const post = await delivery.open(guild, member, 'dm');
 	if (deps.isClosed()) {
-		return;
+		return false;
 	}
 	const message = renderAssignment(task, { discordId, inChannel: false, today: dayOf(now()) }, t);
 	await post({ message, nonce: nonceOf(randomUUID()), tasks: [task] });
+	return true;
 }
 
 /** Ne rejette jamais. Un avis manqué n'est pas réessayé. */
 export async function sendNotices(deps: NoticeDeps, assignment: Assignment): Promise<void> {
-	const { repository, accounts, alarm } = deps;
+	const { repository, accounts, watch } = deps;
 	const { task, notionIds, actorId } = assignment;
 	const message = "tâches : avis d'assignation non envoyé";
 	try {
@@ -62,18 +64,24 @@ export async function sendNotices(deps: NoticeDeps, assignment: Assignment): Pro
 		if (!bureau.enabled || !isOpen(task.status)) {
 			return;
 		}
+		let sent = false;
+		let failed = false;
 		for (const notionId of notionIds) {
 			const discordId = accounts.discordIdOf(notionId);
 			if (discordId === undefined || discordId === actorId) {
 				continue;
 			}
 			try {
-				await notify(deps, assignment, { discordId, bureau });
+				sent = (await notify(deps, assignment, { discordId, bureau })) || sent;
 			} catch (error) {
-				await alarm.failed(error, { userId: discordId, message });
+				failed = true;
+				watch.failed(error, { message, userId: discordId });
 			}
 		}
+		if (sent && !failed) {
+			watch.ended();
+		}
 	} catch (error) {
-		await alarm.failed(error, { message });
+		watch.failed(error, { message, taskId: task.id });
 	}
 }

@@ -124,7 +124,7 @@ describe('alerte', () => {
 		expect(sent()[0]).not.toContain('SECRET');
 	});
 
-	it("se tait quand la relecture n'a manqué que de réponse, comme un Notion muet", async () => {
+	it('signale à part la tâche créée mais illisible et un Notion muet', async () => {
 		const h = await createCreateHarness();
 		const sent = webhook(h);
 		h.store.fail('create', unreadable(new TransientError('Notion indisponible')));
@@ -133,7 +133,9 @@ describe('alerte', () => {
 		await h.slash({ titre: 'Titre' });
 
 		expect(reply.content).toContain('La tâche est créée');
-		expect(sent()).toEqual([]);
+		expect(sent()).toHaveLength(2);
+		expect(sent()[0]).toContain('Code : `created_unreadable`');
+		expect(sent()[1]).toContain('Erreur : `TransientError`');
 	});
 });
 

@@ -11,7 +11,7 @@ import {
 	type GuildMember
 } from 'discord.js';
 import { createHash } from 'node:crypto';
-import { DataError, describeError } from '../../core/errors.js';
+import { DataError } from '../../core/errors.js';
 import type { Translate } from '../../core/i18n.js';
 import type { Logger } from '../../core/logger.js';
 import { isAllowed, memberRoleIds } from '../../discord/access.js';
@@ -21,6 +21,7 @@ import type { Task } from './domain/task.js';
 import { isCertain } from './reminderErrors.js';
 import type { TasksRepository } from './repository.js';
 import type { ReminderMessage } from './views/reminder.js';
+import type { Watch } from './watch.js';
 
 export interface DeliveryDeps {
 	readonly bureauRoleId: string;
@@ -28,6 +29,8 @@ export interface DeliveryDeps {
 	readonly boards: Pick<Boards, 'channelOfPole'>;
 	readonly logger: Logger;
 	readonly t: Translate;
+	/** Des messages privés fermés ne sont pas une panne ; ne pas pouvoir le signaler, si. */
+	readonly watch: Pick<Watch, 'failed'>;
 }
 
 export interface Letter {
@@ -69,7 +72,7 @@ async function noticeClosed(
 	{ guild, member }: Closed,
 	{ tasks, nonce }: Letter
 ): Promise<void> {
-	const { repository, boards, logger, t } = deps;
+	const { repository, boards, logger, t, watch } = deps;
 	const channelId = tasks
 		.map(({ poleIds: [first] }) => (first === undefined ? undefined : boards.channelOfPole(first)))
 		.find((id) => id !== undefined);
@@ -78,8 +81,8 @@ async function noticeClosed(
 		return;
 	}
 	const warn = (error: unknown): void => {
-		const context = { userId: member.id, err: describeError(error) };
-		logger.warn(context, 'tâches : messages privés fermés non signalés');
+		const message = 'tâches : messages privés fermés non signalés';
+		watch.failed(error, { message, userId: member.id });
 	};
 	/** Le signalement reste à faire : la prochaine fois le tentera. */
 	const release = () => repository.dmFailures.clear(member.id).catch(warn);
@@ -140,32 +143,34 @@ async function openDm(deps: DeliveryDeps, closed: Closed): Promise<Post> {
 			return;
 		}
 		await deps.repository.dmFailures.clear(member.id).catch((error: unknown) => {
-			const context = { userId: member.id, err: describeError(error) };
-			deps.logger.warn(context, 'tâches : signalement des messages privés non réarmé');
+			const message = 'tâches : signalement des messages privés non réarmé';
+			deps.watch.failed(error, { message, userId: member.id });
 		});
 	};
 }
 
-export function createDelivery(deps: DeliveryDeps) {
-	const { bureauRoleId } = deps;
-
-	/** La personne, si elle a encore le rôle : lue auprès de Discord, pas du cache. */
-	async function bureauMember(guild: Guild, id: string): Promise<GuildMember | undefined> {
-		let member: GuildMember;
-		try {
-			member = await guild.members.fetch({ user: id, force: true });
-		} catch (error) {
-			const code = codeOf(error);
-			const { UnknownMember, UnknownUser } = RESTJSONErrorCodes;
-			if (code === UnknownMember || code === UnknownUser) {
-				return undefined;
-			}
-			throw error;
+/** La personne, si elle a encore le rôle : lue auprès de Discord, pas du cache. */
+export async function findBureauMember(
+	bureauRoleId: string,
+	guild: Guild,
+	id: string
+): Promise<GuildMember | undefined> {
+	let member: GuildMember;
+	try {
+		member = await guild.members.fetch({ user: id, force: true });
+	} catch (error) {
+		const code = codeOf(error);
+		const { UnknownMember, UnknownUser } = RESTJSONErrorCodes;
+		if (code === UnknownMember || code === UnknownUser) {
+			return undefined;
 		}
-		const roles = { bureau: bureauRoleId };
-		return isAllowed(memberRoleIds(member), { anyOf: ['bureau'] }, roles) ? member : undefined;
+		throw error;
 	}
+	const roles = { bureau: bureauRoleId };
+	return isAllowed(memberRoleIds(member), { anyOf: ['bureau'] }, roles) ? member : undefined;
+}
 
+export function createDelivery(deps: DeliveryDeps) {
 	/** Ouvre le salon ou le message privé, sans rien poster. */
 	async function open(
 		guild: Guild,
@@ -181,7 +186,10 @@ export function createDelivery(deps: DeliveryDeps) {
 		};
 	}
 
-	return { bureauMember, open };
+	return {
+		bureauMember: (guild: Guild, id: string) => findBureauMember(deps.bureauRoleId, guild, id),
+		open
+	};
 }
 
 export type Delivery = ReturnType<typeof createDelivery>;

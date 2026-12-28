@@ -37,6 +37,7 @@ import fr from './locales/fr.json' with { type: 'json' };
 import type { TasksRepository } from './repository.js';
 import { createTaskService } from './service.js';
 import type { TaskStore } from './store.js';
+import { createWatch } from './watch.js';
 
 declare module '../../core/i18n.js' {
 	interface LocaleResources {
@@ -72,20 +73,14 @@ export type TasksDeps = ModuleDeps & {
 
 /** Le cache et les comptes, et les tableaux qui les suivent. */
 function createServices(config: TasksConfig, deps: TasksDeps) {
-	const { repository, store, audit, now, logger } = deps;
+	const { repository } = deps;
 	const accounts = createAccounts({
+		...deps,
 		repository: repository.accounts,
-		audit,
 		// Noms et mentions des tableaux changent ; la réponse ne les attend pas.
 		changed: () => void boards.refreshAll()
 	});
-	const cache = createTaskCache({
-		store,
-		completions: repository.completions,
-		now,
-		logger,
-		alerter: deps.alerter
-	});
+	const cache = createTaskCache({ ...deps, completions: repository.completions });
 	const boards = createBoards({
 		...deps,
 		repository: repository.boards,
@@ -95,8 +90,8 @@ function createServices(config: TasksConfig, deps: TasksDeps) {
 	});
 	cache.onChange((poleIds) => void boards.refresh(poleIds));
 	cache.onStaleChange(() => void boards.refreshAll());
-	const service = createTaskService({ store, cache, audit, logger });
-	const drafts = createDrafts({ now });
+	const service = createTaskService({ ...deps, cache });
+	const drafts = createDrafts(deps);
 	return { accounts, cache, boards, service, drafts };
 }
 
@@ -137,7 +132,14 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 	const { store, logger, bureauRoleId } = deps;
 	const services = createServices(config, deps);
 	const { accounts, cache, boards } = services;
-	const shared = { ...services, alerter: deps.alerter, logger, now: deps.now };
+	const { alerter, now } = deps;
+	const outages = {
+		create: createWatch(deps, 'tasks/create'),
+		status: createWatch(deps, 'tasks/status'),
+		edit: createWatch(deps, 'tasks/edit'),
+		description: createWatch(deps, 'tasks/fiche')
+	};
+	const shared = { ...services, alerter, logger, now, outages };
 	const creation = createCreation(shared);
 	const consultation = createConsultation({ ...shared, store });
 	const allowedCategoryIds = config.boardCategoryIds;

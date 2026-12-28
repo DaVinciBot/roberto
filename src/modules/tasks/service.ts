@@ -5,12 +5,12 @@
 
 import type { AuditEntry, AuditLog } from '../../core/audit.js';
 import { DataError, describeError } from '../../core/errors.js';
-import type { Logger } from '../../core/logger.js';
 import type { TaskCache } from './cache.js';
 import { effectiveChanges } from './domain/changes.js';
 import type { Status, Task } from './domain/task.js';
 import { createListeners } from './listeners.js';
 import type { NewTask, TaskChanges, TaskStore } from './store.js';
+import { createWatch, type Watch, type WatchDeps } from './watch.js';
 
 /** La tâche n'existe plus, ou ne se lit plus. */
 export class TaskGoneError extends Error {
@@ -34,12 +34,11 @@ export interface TaskService {
 	onAssigned(listener: (task: Task, notionIds: readonly string[], actorId: string) => void): void;
 }
 
-interface ServiceDeps {
+type ServiceDeps = WatchDeps & {
 	readonly store: TaskStore;
 	readonly cache: TaskCache;
 	readonly audit: AuditLog;
-	readonly logger: Logger;
-}
+};
 
 /** Une file par tâche, oubliée dès qu'elle est vide ; les tâches entre elles restent parallèles. */
 function createTurns() {
@@ -102,19 +101,36 @@ async function audited(audit: AuditLog, outcome: Outcome): Promise<Task> {
  * Range au cache la réponse d'une requête. `known` est l'entrée à son départ : si une lecture
  * l'a changée depuis, la réponse est peut-être dépassée et la tâche est relue, une seule fois.
  */
-function createReader({ store, cache, logger }: ServiceDeps) {
+function createReader({ store, cache }: ServiceDeps, watch: Watch) {
+	/** Une relecture qui suit une action : son échec ne la fait pas échouer. */
+	async function again(id: string): Promise<Task | undefined> {
+		const task = await store.get(id);
+		watch.ended();
+		return task;
+	}
+
 	async function keep(
 		id: string,
 		known: Task | undefined,
 		answer: Task | undefined
 	): Promise<Task | undefined> {
-		const latest = cache.get(id) === known ? answer : await store.get(id);
+		const latest = cache.get(id) === known ? answer : await again(id);
 		if (latest) {
 			cache.put(latest);
 		} else {
 			cache.remove(id);
 		}
 		return latest;
+	}
+
+	/** Range la réponse ; si la relecture échoue, l'action garde ce qu'elle sait. */
+	async function kept(known: Task | undefined, answer: Task, message: string): Promise<Task> {
+		try {
+			return (await keep(answer.id, known, answer)) ?? answer;
+		} catch (error) {
+			watch.failed(error, { message, taskId: answer.id });
+			return answer;
+		}
 	}
 
 	/** Relit la tâche avant d'écrire : le cache peut avoir une minute de retard. */
@@ -127,26 +143,17 @@ function createReader({ store, cache, logger }: ServiceDeps) {
 		return task;
 	}
 
-	/**
-	 * Après un refus, le cache reprend la tâche relue : sinon la question suivante
-	 * repartirait de l'ancien état, et serait refusée à son tour.
-	 */
-	async function refreshed(id: string, known: Task | undefined, read: Task): Promise<Task> {
-		try {
-			return (await keep(id, known, read)) ?? read;
-		} catch (error) {
-			logger.warn({ err: describeError(error) }, 'tâches : relecture après un refus en échec');
-			return read;
-		}
-	}
-
-	return { keep, current, refreshed };
+	return { again, keep, kept, current };
 }
 
 /** Après une création faite mais illisible. */
 function createRereader(
-	{ store, cache, logger }: ServiceDeps,
-	keep: ReturnType<typeof createReader>['keep'],
+	{ cache, logger }: ServiceDeps,
+	{
+		watch,
+		again,
+		keep
+	}: { watch: Watch } & Pick<ReturnType<typeof createReader>, 'again' | 'keep'>,
 	emit: (task: Task, notionIds: readonly string[], actorId: string) => void
 ) {
 	/**
@@ -165,13 +172,14 @@ function createRereader(
 		}
 		try {
 			const known = cache.get(pageId);
-			const found = await store.get(pageId);
+			const found = await again(pageId);
 			const task = found && (await keep(pageId, known, found));
 			if (task && task.assigneeIds.length > 0) {
 				emit(task, task.assigneeIds, actorId);
 			}
 		} catch (failure) {
-			logger.warn({ err: describeError(failure) }, 'tâches : tâche illisible non relue');
+			const message = 'tâches : tâche illisible non relue';
+			watch.failed(failure, { message, taskId: pageId });
 		}
 	}
 
@@ -179,12 +187,14 @@ function createRereader(
 }
 
 function createWriter(deps: ServiceDeps) {
-	const { store, cache, audit, logger } = deps;
-	const { keep, current, refreshed } = createReader(deps);
+	const { store, cache, audit } = deps;
+	const watch = createWatch(deps, 'tasks/relecture');
+	const { again, keep, kept, current } = createReader(deps, watch);
 	const assigned = createListeners<[Task, readonly string[], string]>(
-		logger,
+		deps,
 		'tâches : abonné aux assignations en échec'
 	);
+	const reread = createRereader(deps, { watch, again, keep }, assigned.emit);
 	const inTurn = createTurns();
 
 	/** Écrit et met le cache à jour ; l'audit reste à faire. */
@@ -196,16 +206,10 @@ function createWriter(deps: ServiceDeps) {
 		} catch (error) {
 			// Écriture ambiguë (TransientError mais appliquée) : la relecture la montrera,
 			// sans prévenir les nouveaux assignés.
-			void createRereader(deps, keep, assigned.emit)(error, entry.actorId);
+			void reread(error, entry.actorId);
 			return { error, entry: failureEntry(entry, error) };
 		}
-		let latest = task;
-		try {
-			latest = (await keep(task.id, known, task)) ?? task;
-		} catch (error) {
-			// L'action a réussi : l'état relu reste, la lecture suivante tranchera.
-			logger.warn({ err: describeError(error) }, 'tâches : relecture après écriture en échec');
-		}
+		const latest = await kept(known, task, 'tâches : relecture après écriture en échec');
 		if (assignedBefore) {
 			const added = task.assigneeIds.filter((id) => !assignedBefore.includes(id));
 			if (added.length > 0) {
@@ -230,7 +234,10 @@ function createWriter(deps: ServiceDeps) {
 		const before = await current(id);
 		const changes = typeof revision === 'function' ? revision(before) : revision;
 		if (!changes) {
-			return { task: await refreshed(id, known, before) };
+			// Le cache reprend la tâche relue : sinon la question suivante repartirait de l'ancien
+			// état, et serait refusée à son tour.
+			const message = 'tâches : relecture après un refus en échec';
+			return { task: await kept(known, before, message) };
 		}
 		const changed = effectiveChanges(before, changes);
 		if (Object.keys(changed).length === 0) {

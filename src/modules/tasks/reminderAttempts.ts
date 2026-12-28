@@ -9,9 +9,7 @@ import type { DestinationKey } from './domain/reminders.js';
 import type { Day } from './domain/task.js';
 import { isCertain } from './reminderErrors.js';
 import type { TasksRepository } from './repository.js';
-
-/** Le ménage s'en sert aussi. */
-export { isPassing } from './reminderErrors.js';
+import type { Watch } from './watch.js';
 
 const MINUTE_MS = 60_000;
 /** Les passages ne tombent pas à la milliseconde près. */
@@ -46,6 +44,7 @@ interface AttemptsDeps {
 	readonly reminders: TasksRepository['reminders'];
 	readonly now: () => Date;
 	readonly logger: Logger;
+	readonly watch: Pick<Watch, 'failed'>;
 }
 
 const keyOf = ({ discordId, day, destination }: Slot): string =>
@@ -79,6 +78,15 @@ function createHolds(now: () => Date) {
 		wait: (key: string, minutes: number): void =>
 			void holds.set(key, { failures: 0, nextAt: after(minutes) }),
 		delete: (key: string): void => void holds.delete(key),
+		/**
+		 * Un échec attend encore son prochain essai, à la fin d'un passage commencé à
+		 * `startedAt`. Celui qui était dû et n'a pas été refait n'a plus rien à envoyer.
+		 */
+		failing: (startedAt: number): boolean =>
+			[...holds.values()].some(
+				({ failures, unsureSince, nextAt }) =>
+					(failures > 0 || unsureSince !== undefined) && nextAt > startedAt
+			),
 		clear: (): void => {
 			holds.clear();
 		}
@@ -91,6 +99,8 @@ interface Memory {
 	readonly done: Set<string>;
 	/** Sûrement pas parti, mais la base dit peut-être encore le contraire. */
 	readonly unsent: Map<string, Slot>;
+	/** Les abandons depuis le démarrage, et ceux déjà annoncés. */
+	readonly abandoned: { total: number; told: number };
 }
 
 function settle({ holds, done }: Memory, key: string): void {
@@ -100,6 +110,7 @@ function settle({ holds, done }: Memory, key: string): void {
 
 function abandon(deps: AttemptsDeps, memory: Memory, slot: Slot): void {
 	settle(memory, keyOf(slot));
+	memory.abandoned.total += 1;
 	deps.logger.warn({ userId: slot.discordId }, ABANDONED);
 }
 
@@ -134,14 +145,16 @@ async function stateOf(deps: AttemptsDeps, memory: Memory, slot: Slot): Promise<
 }
 
 /** Dit à la base que rien n'est parti. Si elle ne répond pas, ce sera retenté à l'arrêt. */
-async function noteUnsent({ reminders }: AttemptsDeps, memory: Memory, slot: Slot): Promise<void> {
+async function noteUnsent(deps: AttemptsDeps, memory: Memory, slot: Slot): Promise<void> {
+	const { reminders, watch } = deps;
 	const key = keyOf(slot);
 	memory.unsent.set(key, slot);
 	try {
 		await reminders.record(slot.discordId, slot.day, slot.destination, 'failed');
 		memory.unsent.delete(key);
-	} catch {
+	} catch (error) {
 		// Gardé dans `unsent`, et la mémoire suffit à réessayer.
+		watch.failed(error, { message: 'tâches : envoi manqué non noté', userId: slot.discordId });
 	}
 }
 
@@ -204,7 +217,12 @@ async function attempt(
 }
 
 export function createAttempts(deps: AttemptsDeps) {
-	const memory: Memory = { holds: createHolds(deps.now), done: new Set(), unsent: new Map() };
+	const memory: Memory = {
+		holds: createHolds(deps.now),
+		done: new Set(),
+		unsent: new Map(),
+		abandoned: { total: 0, told: 0 }
+	};
 
 	return {
 		state: (slot: Slot): Promise<State> => stateOf(deps, memory, slot),
@@ -212,6 +230,13 @@ export function createAttempts(deps: AttemptsDeps) {
 		deliver: (slot: Slot, prepare: Prepare): Promise<void> =>
 			attempt(deps, memory, { slot, prepare }),
 		holds: memory.holds,
+		/** Le total des abandons depuis le démarrage, s'il a grandi depuis le dernier appel. */
+		newlyAbandoned(): number | undefined {
+			const { abandoned } = memory;
+			const grown = abandoned.total > abandoned.told;
+			abandoned.told = abandoned.total;
+			return grown ? abandoned.total : undefined;
+		},
 		/** À l'arrêt : un redémarrage ne doit pas tenir pour envoyé ce qui ne l'est pas. */
 		async flush(): Promise<void> {
 			await Promise.all([...memory.unsent.values()].map((slot) => noteUnsent(deps, memory, slot)));

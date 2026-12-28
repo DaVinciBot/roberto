@@ -14,7 +14,7 @@ import {
 	type ChatInputCommandInteraction,
 	type MessageActionRowComponentBuilder
 } from 'discord.js';
-import { DataError, describeError, TransientError } from '../../core/errors.js';
+import { DataError, TransientError } from '../../core/errors.js';
 import type { Translate } from '../../core/i18n.js';
 import type { InteractionContext } from '../../discord/definitions.js';
 import { replyPrivately, reportFailure } from '../../discord/replies.js';
@@ -84,18 +84,25 @@ export async function replyList(
  * réponse ou un échec arrivé trop tard est absorbé.
  */
 async function descriptionOf(
-	{ store, logger }: ConsultationDeps,
+	{ store, outages: { description: watch } }: ConsultationDeps,
 	id: string
 ): Promise<string | undefined> {
 	let late = false;
-	const read = store.getDescription(id).catch((error: unknown) => {
-		const expected = error instanceof TransientError || error instanceof DataError;
-		if (!expected && !late) {
-			throw error;
+	async function read(): Promise<string | undefined> {
+		try {
+			const text = await store.getDescription(id);
+			watch.ended();
+			return text;
+		} catch (error) {
+			const expected = error instanceof TransientError || error instanceof DataError;
+			if (!expected && !late) {
+				throw error;
+			}
+			const message = 'tâches : description sans réponse de Notion';
+			watch.failed(error, { message, taskId: id });
+			return undefined;
 		}
-		logger.warn({ err: describeError(error) }, 'tâches : description sans réponse de Notion');
-		return undefined;
-	});
+	}
 	let timer: NodeJS.Timeout | undefined;
 	const timeout = new Promise<undefined>((resolve) => {
 		timer = setTimeout(() => {
@@ -104,7 +111,7 @@ async function descriptionOf(
 		}, DESCRIPTION_WAIT_MS);
 	});
 	try {
-		return await Promise.race([read, timeout]);
+		return await Promise.race([read(), timeout]);
 	} finally {
 		clearTimeout(timer);
 	}
@@ -191,7 +198,8 @@ async function replyUnchanged(
 	);
 	const answer = (text: string): Promise<void> => replyPrivately(interaction, text, [back]);
 	if (error instanceof TransientError) {
-		deps.logger.warn({ err: describeError(error) }, 'tâches : statut sans réponse de Notion');
+		const message = 'tâches : statut sans réponse de Notion';
+		deps.outages.status.failed(error, { message, userId: interaction.user.id });
 		await answer(t('tasks:card.noAnswer'));
 		return;
 	}
@@ -225,6 +233,7 @@ export async function changeStatus(
 		await replyUnchanged(deps, interaction, { taskId, error }, t);
 		return;
 	}
+	deps.outages.status.ended();
 	const message = await cardMessage(deps, task, t, { reread: true });
 	if (outcome.moved) {
 		message.content = [t('tasks:cancel.moved'), message.content].filter(Boolean).join('\n');

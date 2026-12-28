@@ -278,7 +278,8 @@ describe('tableaux', () => {
 		await job('tableaux');
 
 		expect(text()).toContain('Secret');
-		expect(alert).not.toHaveBeenCalled();
+		expect(alert).toHaveBeenCalledOnce();
+		expect(JSON.stringify(alert.mock.calls)).not.toContain('Secret');
 		expect(output()).not.toContain('Secret');
 		channel.edit.mockClear();
 		await job('tableaux');
