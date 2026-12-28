@@ -282,7 +282,7 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 	const stopRequested = new Promise<void>((resolve) => {
 		requestStop = resolve;
 	});
-	const lifecycle = createModuleLifecycle(deps.modules);
+	const lifecycle = createModuleLifecycle(deps.modules, deps.logger);
 	const app: State = {
 		...deps,
 		config,

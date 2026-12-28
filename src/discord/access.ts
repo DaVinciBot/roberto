@@ -3,7 +3,7 @@
  * porte. Au moindre doute, c'est non.
  */
 
-import type { Interaction } from 'discord.js';
+import type { CommandInteractionOptionResolver, Interaction } from 'discord.js';
 import type { AccessRule } from '../core/permissions.js';
 
 export function isAllowed(
@@ -18,7 +18,9 @@ export function isAllowed(
  * Rôles du membre, qu'il vienne du cache ou tel que l'API l'envoie. Aucun si on
  * ne sait pas les lire.
  */
-export function memberRoleIds(member: Interaction['member']): readonly string[] {
+export function memberRoleIds(
+	member: Interaction['member'] | ReturnType<CommandInteractionOptionResolver['getMember']>
+): readonly string[] {
 	try {
 		if (!member) {
 			return [];

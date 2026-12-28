@@ -38,6 +38,7 @@ export interface FakeInteractionOptions {
 	readonly customId?: string;
 	/** Remplace le membre, par exemple par la forme brute de l'API. */
 	readonly member?: unknown;
+	readonly options?: unknown;
 }
 
 /** Erreur à la manière de Discord : un code, et un message à ne jamais recopier. */
@@ -120,6 +121,7 @@ export function fakeInteraction(options: FakeInteractionOptions = {}) {
 		),
 		commandName: options.commandName,
 		customId: options.customId,
+		options: options.options,
 		isChatInputCommand: () => kind === 'slash',
 		isMessageContextMenuCommand: () => kind === 'message',
 		isUserContextMenuCommand: () => kind === 'user',

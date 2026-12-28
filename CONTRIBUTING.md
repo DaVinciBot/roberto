@@ -168,8 +168,8 @@ export const bonjourModule: ModuleDefinition = {
 };
 ```
 
-**Le branchement**, à un seul endroit : dans [`src/wiring.ts`](src/wiring.ts), `buildModules` renvoie
-`[bonjourModule]`. Ses textes sont chargés depuis `locales`, sous le nom du module.
+**Le branchement**, à un seul endroit : dans [`src/wiring.ts`](src/wiring.ts), ajoute `bonjourModule` à la liste
+que renvoie `buildModules`. Ses textes sont chargés depuis `locales`, sous le nom du module.
 
 **Le test**, dans `tests/modules/bonjour/bonjour.test.ts`. Il passe par le routeur, avec la seule permission déclarée.
 
@@ -204,7 +204,7 @@ describe('/bonjour', () => {
 
 **Pour finir** :
 
-1. Adapte [`tests/wiring.test.ts`](tests/wiring.test.ts), qui attend aujourd'hui une liste vide.
+1. Adapte [`tests/wiring.test.ts`](tests/wiring.test.ts), qui attend la liste des modules actifs.
 2. Lance `pnpm docs:permissions` et commite la page. Le lien d'invitation a changé :
    [accorde les nouvelles permissions](docs/exploitation.md#1-créer-lapplication-discord) au bot.
 3. Lance `pnpm run ci`.

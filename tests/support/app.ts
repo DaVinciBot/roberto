@@ -39,7 +39,10 @@ export const module = (
 	...changes
 });
 
-export function setup(modules: ModuleDefinition[] = [], guild = fakeAppGuild()) {
+/** Les modules, ou de quoi les construire avec l'alerteur suivi, comme le fait `main.ts`. */
+type Modules = ModuleDefinition[] | ((deps: { alerter: Alerter }) => ModuleDefinition[]);
+
+export function setup(given: Modules = [], guild = fakeAppGuild()) {
 	const discord = fakeClient(guild.guild);
 	const calls: string[] = [];
 	const note = (call: string) => {
@@ -54,6 +57,7 @@ export function setup(modules: ModuleDefinition[] = [], guild = fakeAppGuild()) 
 	const exit = vi.fn<(code: number) => void>();
 	const { logger, entries, output } = captureLogger();
 	const reporter = createReporter({ alert }, logger);
+	const modules = typeof given === 'function' ? given(reporter) : given;
 	const app = createApp(CONFIG, {
 		modules,
 		i18n: createI18n({}),

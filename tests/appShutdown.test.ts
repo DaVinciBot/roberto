@@ -276,20 +276,36 @@ describe("alertes et interactions à l'arrêt", () => {
 		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
 	});
 
-	it.each(['un module', "l'audit"])("attend l'alerte émise par %s", async (from) => {
-		const context = setup();
-		const { app, alert, exit, reporter, logger } = context;
+	it("attend l'alerte émise par un module", async () => {
+		const { app, alert, exit } = setup(({ alerter }) => {
+			const run = () => {
+				void alerter.alert({ source: 'a', error: new Error(), reference: 'r' });
+				return Promise.resolve();
+			};
+			return [module('a', { jobs: [job('purge', { run })] })];
+		});
 		const send = heldAlerts(alert);
-		if (from === 'un module') {
-			void reporter.alerter.alert({ source: 'a', error: new Error(), reference: 'r' });
-		} else {
-			const failing = { from: () => ({ insert: () => Promise.reject(new Error()) }) };
-			const audit = createAuditLog(failing as unknown as RobertoClient, {
-				alerter: reporter.alerter,
-				logger
-			});
-			void audit.record({ actorId: '4000', action: 'essai', result: 'success' });
-		}
+		await app.start();
+		await vi.advanceTimersByTimeAsync(1000);
+
+		const stopped = app.stop();
+		await settle();
+		expect(exit).not.toHaveBeenCalled();
+		send[0]?.();
+		await stopped;
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	});
+
+	it("attend l'alerte émise par l'audit", async () => {
+		const { app, alert, exit, reporter, logger } = setup();
+		const send = heldAlerts(alert);
+		const failing = { from: () => ({ insert: () => Promise.reject(new Error()) }) };
+		const audit = createAuditLog(failing as unknown as RobertoClient, {
+			alerter: reporter.alerter,
+			logger
+		});
+		void audit.record({ actorId: '4000', action: 'essai', result: 'success' });
 		await settle();
 
 		const stopped = app.stop();

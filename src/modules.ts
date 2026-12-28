@@ -4,8 +4,9 @@
  */
 
 import type { Guild } from 'discord.js';
-import { TransientError } from './core/errors.js';
+import { describeError, TransientError } from './core/errors.js';
 import { createI18n, type I18n, type Translate } from './core/i18n.js';
+import type { Logger } from './core/logger.js';
 import type { ModuleDefinition, ModuleDeps } from './discord/definitions.js';
 
 const START_TIMEOUT_MS = 30_000;
@@ -24,25 +25,33 @@ export function loadModules(
 	return { modules, i18n };
 }
 
-/** @throws {TransientError} si `start` n'a pas fini à temps : sa fin ne compte plus. */
-async function startInTime(module: ModuleDefinition, guild: Guild): Promise<void> {
+/**
+ * @throws {TransientError} si `start` n'a pas fini à temps : sa fin ne compte plus,
+ * et un échec tardif est seulement journalisé, l'alerte étant déjà partie.
+ */
+async function startInTime(module: ModuleDefinition, guild: Guild, logger: Logger): Promise<void> {
 	if (!module.start) {
 		return;
 	}
+	const started = module.start(guild);
 	let timer: NodeJS.Timeout | undefined;
 	const limit = new Promise<never>((_, reject) => {
 		timer = setTimeout(() => {
+			started.catch((error: unknown) => {
+				const context = { source: `module/${module.name}`, error: describeError(error) };
+				logger.warn(context, 'module en échec après le délai de démarrage');
+			});
 			reject(new TransientError('module pas démarré à temps', 'StartTimeout'));
 		}, START_TIMEOUT_MS);
 	});
 	try {
-		await Promise.race([module.start(guild), limit]);
+		await Promise.race([started, limit]);
 	} finally {
 		clearTimeout(timer);
 	}
 }
 
-export function createModuleLifecycle(modules: readonly ModuleDefinition[]) {
+export function createModuleLifecycle(modules: readonly ModuleDefinition[], logger: Logger) {
 	const available = new Set<string>();
 	const isAvailable = (name: string): boolean => available.has(name);
 	return {
@@ -57,7 +66,7 @@ export function createModuleLifecycle(modules: readonly ModuleDefinition[]) {
 		),
 		/** Rejette si le module ne démarre pas. */
 		async start(module: ModuleDefinition, guild: Guild): Promise<void> {
-			await startInTime(module, guild);
+			await startInTime(module, guild, logger);
 			available.add(module.name);
 		}
 	};

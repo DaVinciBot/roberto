@@ -10,6 +10,8 @@ Connaître le serveur, ses salons et ses rôles, et suivre leurs changements.
 
 Il est toujours demandé par le client.
 
+- tasks / compte : Lire les rôles du membre à associer.
+
 ## Permissions
 
 Aucune permission n'est demandée.

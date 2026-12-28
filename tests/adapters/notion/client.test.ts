@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { createNotionClient } from '../../../src/adapters/notion/client.js';
 import { DataError } from '../../../src/core/errors.js';
@@ -22,4 +23,19 @@ describe('retried', () => {
 			expect(sleep).not.toHaveBeenCalled();
 		}
 	);
+});
+
+describe('identifiant refusé par le SDK', () => {
+	it.each(['retried', 'once'] as const)('%s le traduit sans le citer ni réessayer', async (how) => {
+		const { notion, sleep } = setup();
+		const call = vi.fn(() => notion.client.pages.retrieve({ page_id: '../secret-cité' }));
+
+		const failure: unknown = await notion[how]('essai', call).catch((error: unknown) => error);
+
+		expect(failure).toBeInstanceOf(DataError);
+		expect(failure).toMatchObject({ code: 'notionhq_client_invalid_path_parameter' });
+		expect(inspect(failure)).not.toContain('secret-cité');
+		expect(call).toHaveBeenCalledOnce();
+		expect(sleep).not.toHaveBeenCalled();
+	});
 });

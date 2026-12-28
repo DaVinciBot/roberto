@@ -1,0 +1,25 @@
+{
+	"compte": {
+		"description": "Relier un membre du serveur à son compte Notion",
+		"member": "Le membre du serveur",
+		"notion": "Son compte Notion, à choisir dans la liste",
+		"unknownName": "(nom inconnu)",
+		"associer": {
+			"description": "Associer un membre à son compte Notion",
+			"done": "C'est fait : compte Notion {{notion}} associé à {{member}}.",
+			"bot": "Un bot n'a pas de compte Notion. Choisis un membre du Bureau.",
+			"notBureau": "{{member}} n'a pas le rôle du Bureau. Donne-lui ce rôle, puis relance `/compte associer`.",
+			"unknownNotion": "Je ne connais pas ce compte Notion. Relance `/compte associer` et choisis un nom dans la liste proposée sous « notion ». Un compte tout juste ajouté dans Notion n'y paraît que le lendemain.",
+			"same": "Le compte Notion {{notion}} est déjà associé à {{member}} : tu n'as rien à faire.",
+			"memberTaken": "{{member}} a déjà un compte Notion associé : {{current}}. Lance `/compte retirer` sur ce membre, puis recommence.",
+			"notionTaken": "Le compte Notion {{notion}} est déjà associé à {{other}}. Lance `/compte retirer` sur cette personne, puis recommence.",
+			"bothTaken": "{{member}} a déjà un compte Notion associé ({{current}}), et le compte {{notion}} est associé à {{other}}. Lance `/compte retirer` sur ces deux personnes, puis recommence.",
+			"taken": "L'un de ces deux comptes est déjà associé. Lance `/compte retirer` sur {{member}}, puis recommence."
+		},
+		"retirer": {
+			"description": "Défaire l'association d'un membre",
+			"done": "L'association de {{member}} avec Notion est retirée. Ses réglages de rappel personnels sont effacés aussi.",
+			"none": "{{member}} n'a aucun compte Notion associé : il n'y a rien à retirer. Pour en associer un, lance `/compte associer`."
+		}
+	}
+}

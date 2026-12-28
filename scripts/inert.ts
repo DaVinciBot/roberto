@@ -8,8 +8,11 @@ export const config: Config = {
 	port: 3000,
 	logLevel: 'fatal',
 	discord: { token: '', guildId: '', bureauRoleId: '' },
-	supabase: { url: '', serviceRoleKey: '' },
-	alertWebhookUrl: ''
+	// Le client de Supabase refuse une adresse vide ; rien n'y est envoyé.
+	supabase: { url: 'https://inerte.invalid', serviceRoleKey: 'inerte' },
+	alertWebhookUrl: '',
+	// Pour que la page des permissions décrive aussi les modules facultatifs.
+	tasks: { notionToken: '', tasksSourceId: '', polesSourceId: '', boardCategoryIds: [] }
 };
 
 export const moduleDeps: Omit<ModuleDeps, 't'> = {

@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAlerter } from '../../../src/adapters/alerts.js';
+import { syncCommands } from '../../../src/discord/sync.js';
+import { createTasksModule } from '../../../src/modules/tasks/index.js';
+import { buildModules } from '../../../src/wiring.js';
+import { captureLogger } from '../../adapters/support.js';
+import { setup } from '../../support/app.js';
+import { createCompteHarness, MEMBERS } from '../../support/compteHarness.js';
+import { BUREAU_ROLE_ID, fakeCommandGuild } from '../../support/discord.js';
+import { createMemoryRepository } from '../../support/memoryRepository.js';
+import { createMemoryStore } from '../../support/memoryStore.js';
+import { config, moduleDeps } from '../../support/modules.js';
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe('autocomplétion de /compte associer', () => {
+	it.each(['', 'emile', 'ÉMILE', 'zoe', 'nobody'])(
+		'filtre sans casse ni accents : « %s »',
+		async (typed) => {
+			const { suggest } = await createCompteHarness();
+
+			const names = (await suggest(typed)).map((choice) => choice.name);
+
+			const expected = { '': ['Ada', 'Émile Zoé'], nobody: [] }[typed] ?? ['Émile Zoé'];
+			expect(names).toEqual(expected);
+		}
+	);
+
+	it('donne les identifiants Notion et exclut les comptes pris, sans réseau', async () => {
+		const { run, suggest, store } = await createCompteHarness();
+		await run('associer');
+		const calls = store.calls.length;
+
+		await expect(suggest('')).resolves.toEqual([{ name: 'Émile Zoé', value: 'notion-emile' }]);
+		expect(store.calls).toHaveLength(calls);
+	});
+
+	it('se limite à 25 entrées et à 100 caractères', async () => {
+		const members = Array.from({ length: 30 }, (_, index) => ({
+			id: `notion-${String(index)}`,
+			name: `${String(index).padStart(2, '0')}${'x'.repeat(97)}😀`
+		}));
+		const { suggest } = await createCompteHarness(members);
+
+		const choices = await suggest('');
+
+		expect(choices).toHaveLength(25);
+		// L'émoji, coupé en deux par la limite, est retiré entier.
+		expect(choices[0]?.name).toBe(`00${'x'.repeat(97)}`);
+	});
+});
+
+describe('commande /compte', () => {
+	it('déclare deux sous-commandes, masquées, avec des options des locales', async () => {
+		const { module, i18n } = await createCompteHarness();
+		const { guild, set } = fakeCommandGuild([]);
+
+		await syncCommands(guild, [module], i18n);
+
+		expect(set.mock.calls[0]?.[0]).toEqual([
+			expect.objectContaining({
+				name: 'compte',
+				default_member_permissions: '0',
+				options: [
+					expect.objectContaining({
+						name: 'associer',
+						options: [
+							expect.objectContaining({ name: 'membre', type: 6, required: true }),
+							expect.objectContaining({ name: 'notion', required: true, autocomplete: true })
+						]
+					}),
+					expect.objectContaining({
+						name: 'retirer',
+						options: [expect.objectContaining({ name: 'membre', type: 6, required: true })]
+					})
+				]
+			})
+		]);
+		expect(JSON.stringify(set.mock.calls[0]?.[0])).not.toContain('tasks:');
+		expect(module.commands.map((command) => command.access)).toEqual([{ anyOf: ['bureau'] }]);
+		expect(module.jobs.map((job) => job.name)).toEqual(['sync']);
+	});
+});
+
+describe('démarrage du module', () => {
+	function tasksModule(missing: string[]) {
+		const journal = captureLogger();
+		const store = createMemoryStore(() => new Date());
+		store.directory.members.push(...MEMBERS);
+		vi.spyOn(store, 'checkSchema').mockResolvedValue(missing);
+		const repository = createMemoryRepository();
+		const list = vi.spyOn(repository.accounts, 'list');
+		if (!config.tasks) {
+			throw new Error('configuration inerte sans tâches');
+		}
+		const module = createTasksModule(config.tasks, {
+			...moduleDeps,
+			logger: journal.logger,
+			t: (key) => key,
+			repository,
+			store,
+			bureauRoleId: BUREAU_ROLE_ID
+		});
+		return { module, store, list, journal };
+	}
+
+	it('charge les comptes puis le cache', async () => {
+		const { module, store, list } = tasksModule([]);
+		const listAll = vi.spyOn(store, 'listAll');
+		const { app, sources } = setup([module]);
+
+		await app.start();
+
+		expect(list).toHaveBeenCalledOnce();
+		expect(listAll).toHaveBeenCalledOnce();
+		expect(list.mock.invocationCallOrder[0]).toBeLessThan(listAll.mock.invocationCallOrder[0] ?? 0);
+		expect(sources()).toEqual([]);
+		await app.stop();
+	});
+
+	it('reste arrêté et nomme les champs dans l’alerte quand la base ne convient pas', async () => {
+		const { module, store, list, journal } = tasksModule(['Assignés', 'Priorité : Urgente']);
+		const { app, alert, entries, exit, discord } = setup([module]);
+		const send = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
+		const webhook = createAlerter('https://alertes.invalid', {
+			store: { save: () => Promise.resolve() },
+			logger: captureLogger().logger,
+			fetch: send,
+			now: () => new Date()
+		});
+		alert.mockImplementation((input) => webhook.alert(input));
+
+		await app.start();
+		await vi.waitFor(() => {
+			expect(send).toHaveBeenCalled();
+		});
+
+		expect(JSON.stringify(send.mock.calls)).toContain('Assignés, Priorité : Urgente');
+		expect(journal.entries()).toContainEqual(
+			expect.objectContaining({ level: 'error', missing: ['Assignés', 'Priorité : Urgente'] })
+		);
+		expect(list).not.toHaveBeenCalled();
+		expect(store.count('listAll')).toBe(0);
+		expect(entries()).toContainEqual(expect.objectContaining({ msg: 'bot démarré' }));
+		expect(discord.destroy).not.toHaveBeenCalled();
+		expect(exit).not.toHaveBeenCalled();
+		await app.stop();
+	});
+});
+
+describe('wiring', () => {
+	it('construit le module sans rien envoyer', () => {
+		const send = vi.fn();
+		vi.stubGlobal('fetch', send);
+
+		const modules = buildModules(config, { ...moduleDeps, t: (key) => key });
+
+		expect(modules.map((module) => module.name)).toEqual(['tasks']);
+		expect(send).not.toHaveBeenCalled();
+	});
+});

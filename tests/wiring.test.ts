@@ -8,8 +8,16 @@ import { config, moduleDeps } from './support/modules.js';
 const key = 'bonjour:salut' as Parameters<Translate>[0];
 
 describe('buildModules', () => {
-	it("n'active encore aucun module", () => {
-		expect(buildModules(config, { ...moduleDeps, t: (name) => name })).toEqual([]);
+	const deps = { ...moduleDeps, t: (name: string) => name };
+
+	it("n'active aucun module sans bloc de configuration", () => {
+		const { tasks: _tasks, ...bare } = config;
+
+		expect(buildModules(bare, deps)).toEqual([]);
+	});
+
+	it('active les tâches avec leur bloc', () => {
+		expect(buildModules(config, deps).map((module) => module.name)).toEqual(['tasks']);
 	});
 });
 

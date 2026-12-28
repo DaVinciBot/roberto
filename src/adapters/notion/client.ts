@@ -4,6 +4,7 @@ import {
 	APIResponseError,
 	Client,
 	ClientErrorCode,
+	InvalidPathParameterError,
 	isHTTPResponseError,
 	RequestTimeoutError
 } from '@notionhq/client';
@@ -127,6 +128,10 @@ export function createNotionClient(token: string, deps: NotionDeps) {
 			try {
 				return await call();
 			} catch (failure) {
+				// Son message cite l'identifiant reçu : seul le code est gardé.
+				if (InvalidPathParameterError.isInvalidPathParameterError(failure)) {
+					throw new DataError('identifiant refusé par le SDK Notion', failure.code);
+				}
 				if (!isFailure(failure)) {
 					throw failure;
 				}
