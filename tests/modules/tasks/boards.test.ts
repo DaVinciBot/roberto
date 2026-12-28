@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TransientError } from '../../../src/core/errors.js';
-import { createBoardsHarness, OTHER_POLE, POLE } from '../../support/boards.js';
+import { createBoardsHarness, discordError, OTHER_POLE, POLE } from '../../support/boards.js';
 import { settle, task } from '../../support/memoryStore.js';
 
 const INITIAL = [
@@ -179,17 +179,159 @@ describe('tableaux', () => {
 		}
 	);
 
-	it('réessaie après une autre panne de Discord, sans titre dans les journaux', async () => {
-		const { rename, channel, job, clock, text, output, alert } = await setup();
+	it('réessaie à la minute suivante après une panne, sans titre dans les journaux', async () => {
+		const { rename, channel, job, sync, text, output, alert } = await setup();
+		await job('tableaux');
 		channel.fail(0);
 
 		await rename('a', 'Secret');
-		clock.now = new Date('2026-12-29T00:00:00Z');
+		expect(text()).not.toContain('Secret');
+		await sync();
 		await job('tableaux');
 
 		expect(text()).toContain('Secret');
 		expect(alert).not.toHaveBeenCalled();
 		expect(output()).not.toContain('Secret');
+		channel.edit.mockClear();
+		await job('tableaux');
+		expect(channel.edit).not.toHaveBeenCalled();
+	});
+
+	it("espace les essais quand l'accès manque, avec une seule alerte", async () => {
+		const { rename, channel, job, clock, text, alert } = await setup();
+		await job('tableaux');
+		for (let index = 0; index < 2; index += 1) {
+			channel.fail(50013);
+		}
+		await rename('a', 'Plus tard');
+		channel.edit.mockClear();
+		const minutes = async (count: number) => {
+			clock.now = new Date(clock.now.getTime() + count * 60_000);
+			await job('tableaux');
+		};
+
+		await minutes(1);
+		expect(channel.edit).not.toHaveBeenCalled();
+		await minutes(15);
+		await minutes(15);
+
+		expect(channel.edit).toHaveBeenCalledTimes(2);
+		expect(text()).toContain('Plus tard');
+		expect(alert).toHaveBeenCalledOnce();
+	});
+
+	it('envoie avec un « nonce » imposé, neuf à chaque envoi voulu', async () => {
+		const { run, channel, rename } = await setup();
+		await run('installer', { channel });
+		channel.messages.clear();
+		await rename('a', 'Rappeler');
+
+		const nonces = channel.sent.map(({ nonce }) => nonce ?? '');
+		expect(channel.sent.every(({ enforceNonce }) => enforceNonce === true)).toBe(true);
+		expect(nonces.every((nonce) => nonce.length > 0 && nonce.length <= 25)).toBe(true);
+		expect(new Set(nonces).size).toBe(3);
+	});
+
+	it("ne double pas un tableau dont la réponse à l'envoi s'est perdue", async () => {
+		const { rename, channel, job, sync, text, repository } = await setup();
+		await job('tableaux');
+		channel.messages.clear();
+		channel.loseReply();
+
+		await rename('a', 'Un');
+		await rename('a', 'Deux');
+		await sync();
+		await job('tableaux');
+
+		expect(channel.messages.size).toBe(1);
+		expect(text('5001002')).toContain('Deux');
+		await expect(repository.boards.list()).resolves.toContainEqual(
+			expect.objectContaining({ poleId: POLE.id, messageId: '5001002' })
+		);
+	});
+
+	it("ne double pas un tableau quand l'installation est relancée", async () => {
+		const { run, add } = await setup();
+		const moved = add('5003');
+		moved.loseReply();
+
+		await run('installer', { channel: moved });
+		await run('installer', { channel: moved });
+
+		expect(moved.messages.size).toBe(1);
+	});
+
+	it.each(['installer', 'retirer'])(
+		"supprime l'ancien message quand la réponse de la base se perd (%s)",
+		async (subcommand) => {
+			const { run, add, repository, channel } = await setup();
+			const { boards } = repository;
+			const save = boards.save.bind(boards);
+			const drop = boards.remove.bind(boards);
+			const lost = () => Promise.reject(new TransientError('réponse perdue'));
+			vi.spyOn(boards, 'save').mockImplementationOnce((board) => save(board).then(lost));
+			vi.spyOn(boards, 'remove').mockImplementationOnce((poleId) => drop(poleId).then(lost));
+
+			await run(subcommand, { channel: add('5003') });
+
+			expect(channel.messages.size).toBe(0);
+		}
+	);
+
+	it("signale un ancien message qui reste, pas celui qui n'existe plus", async () => {
+		const { run, add, channel, output } = await setup();
+		channel.messages.clear();
+		await run('installer', { channel: add('5003') });
+		expect(output()).not.toContain('10008');
+	});
+
+	it('signale un ancien salon qui ne se lit pas', async () => {
+		const { run, add, guild, output } = await setup();
+		const moved = add('5003');
+		vi.spyOn(guild.channels, 'fetch').mockRejectedValueOnce(discordError(50001));
+
+		await run('installer', { channel: moved });
+
+		expect(output()).toContain('50001');
+	});
+
+	it('fait revenir dans la nuit un tableau supprimé à la main, sans autre changement', async () => {
+		const { job, clock, channel } = await setup();
+		await job('tableaux');
+		channel.messages.clear();
+
+		clock.now = new Date('2026-12-28T23:07:00Z');
+		await job('tableaux');
+
+		expect(channel.messages.size).toBe(1);
+	});
+
+	it('rattrape une panne de Notion survenue pendant la première installation', async () => {
+		const harness = createBoardsHarness({ tasks: INITIAL });
+		await harness.start();
+		const channel = harness.add('5001');
+		const gate = channel.hold();
+		const installing = harness.run('installer', { channel });
+		await settle();
+		harness.store.fail('listChangedSince', new TransientError('panne'));
+
+		await harness.sync();
+		gate.release();
+		await installing;
+
+		expect(channel.messages.get('5001001')?.embed.footer?.text).toContain('Notion ne répond pas');
+	});
+
+	it('ne clignote pas quand seule la relecture complète échoue', async () => {
+		const { store, sync, clock, channel } = await setup();
+		clock.now = new Date('2026-12-29T03:00:00Z');
+
+		for (let minute = 0; minute < 5; minute += 1) {
+			store.fail('listPoles', new TransientError('panne'));
+			await sync();
+		}
+
+		expect(channel.edit).not.toHaveBeenCalled();
 	});
 
 	it('actualise « en retard » au changement de jour de Paris, même sans la minute exacte', async () => {

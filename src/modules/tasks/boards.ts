@@ -4,19 +4,27 @@
  * L'audit peut prendre environ 10 s : l'appelant diffère sa réponse avant.
  */
 
-import { PermissionFlagsBits, type Guild, type TextChannel } from 'discord.js';
+import {
+	DiscordAPIError,
+	PermissionFlagsBits,
+	RESTJSONErrorCodes,
+	type Guild,
+	type TextChannel
+} from 'discord.js';
 import type { AuditEntry, AuditLog } from '../../core/audit.js';
+import { describeError } from '../../core/errors.js';
 import type { Translate } from '../../core/i18n.js';
 import type { PermissionName } from '../../core/permissions.js';
 import { PERMISSION_BITS } from '../../discord/definitions.js';
 import type { Accounts } from './accounts.js';
 import {
 	createPublisher,
+	createSender,
 	deleteQuietly,
 	fingerprint,
-	sendBoard,
 	type LiveBoard,
-	type PublisherDeps
+	type PublisherDeps,
+	type Sender
 } from './boardPublisher.js';
 import type { TaskCache } from './cache.js';
 import { dayOf } from './domain/dates.js';
@@ -39,7 +47,10 @@ export interface Boards {
 	remove(actorId: string, poleId: string): Promise<boolean>;
 	/** Ne rejette jamais. */
 	refresh(poleIds: ReadonlySet<string>): Promise<void>;
-	refreshAll(): Promise<void>;
+	/** `force` : publie même un contenu inchangé. */
+	refreshAll(options?: { force: boolean }): Promise<void>;
+	/** Actualise les tableaux dont la dernière publication a échoué, leur délai passé. */
+	retry(now: Date): Promise<void>;
 	poleOfChannel(channelId: string): string | undefined;
 	channelOfPole(poleId: string): string | undefined;
 }
@@ -89,8 +100,8 @@ function createRendering({ cache, accounts, now, t }: BoardsDeps) {
 }
 
 /** Les demandes arrivées pendant une publication en donnent une seule ensuite. */
-function createRefresh(deps: BoardsDeps, state: State, lock: Lock) {
-	const publish = createPublisher(deps, state.boards);
+function createRefresh(deps: BoardsDeps, state: State, lock: Lock, send: Sender) {
+	const publish = createPublisher(deps, state.boards, send);
 	const render = createRendering(deps);
 	const queued = new Map<string, Promise<void>>();
 
@@ -146,8 +157,13 @@ async function discard({ logger }: BoardsDeps, state: State, board: LiveBoard): 
 		if (channel?.isTextBased()) {
 			await deleteQuietly(logger, channel, board.messageId);
 		}
-	} catch {
-		// Le salon n'existe plus : son message non plus.
+	} catch (error) {
+		// Un salon qui n'existe plus n'a plus de message.
+		if (error instanceof DiscordAPIError && error.code === RESTJSONErrorCodes.UnknownChannel) {
+			return;
+		}
+		const context = { channelId: board.channelId, err: describeError(error) };
+		logger.warn(context, 'tâches : message de tableau non supprimé');
 	}
 }
 
@@ -157,20 +173,30 @@ async function load({ repository }: BoardsDeps, state: State): Promise<void> {
 	}
 }
 
-/** La réponse d'une écriture faite peut s'être perdue : seule la base le sait. */
-async function reload({ repository }: BoardsDeps, state: State, poleId: string): Promise<void> {
-	const saved = (await repository.list()).find((board) => board.poleId === poleId);
+/**
+ * La réponse d'une écriture faite peut s'être perdue : seule la base le sait. Le message
+ * qu'elle ne désigne plus est supprimé.
+ */
+async function reload(deps: BoardsDeps, state: State, poleId: string): Promise<void> {
+	const saved = (await deps.repository.list()).find((board) => board.poleId === poleId);
+	const previous = state.boards.get(poleId);
+	if (saved?.messageId === previous?.messageId) {
+		return;
+	}
 	if (saved) {
+		// Son message a pu être supprimé faute de réponse : à vérifier sans attendre.
 		const { channelId, messageId } = saved;
-		state.boards.set(poleId, { channelId, messageId });
+		state.boards.set(poleId, { channelId, messageId, retryAt: deps.now().getTime() });
 	} else {
 		state.boards.delete(poleId);
+	}
+	if (previous) {
+		await discard(deps, state, previous);
 	}
 }
 
 async function place(
-	deps: BoardsDeps,
-	state: State,
+	{ deps, state, send }: { deps: BoardsDeps; state: State; send: Sender },
 	poleId: string,
 	channel: TextChannel
 ): Promise<InstallResult> {
@@ -183,19 +209,22 @@ async function place(
 		throw new Error('pôle inconnu');
 	}
 	const previous = state.boards.get(poleId);
-	const sent = await sendBoard(deps, poleId, channel, payload);
-	const { channelId, messageId } = sent;
-	state.boards.set(poleId, { channelId, messageId, published: fingerprint(payload) });
+	const { board, fresh } = await send(poleId, channel, payload);
+	const { channelId, messageId } = board;
+	state.boards.set(poleId, {
+		channelId,
+		messageId,
+		...(fresh ? { published: fingerprint(payload) } : { retryAt: deps.now().getTime() })
+	});
 	if (previous) {
 		await discard(deps, state, previous);
 	}
 	return 'installed';
 }
 
-/** Installer et retirer : une à la fois, tous pôles confondus, et auditées. */
-function createAdministration(deps: BoardsDeps, state: State, lock: Lock) {
-	const { repository, audit } = deps;
-	const inTurn = <T>(poleId: string, run: () => Promise<T>): Promise<T> =>
+/** Une opération d'administration à la fois ; après un échec, la base est relue. */
+function createInTurn({ deps, state }: { deps: BoardsDeps; state: State }, lock: Lock) {
+	return <T>(poleId: string, run: () => Promise<T>): Promise<T> =>
 		lock('', () =>
 			lock(poleId, async () => {
 				try {
@@ -206,6 +235,17 @@ function createAdministration(deps: BoardsDeps, state: State, lock: Lock) {
 				}
 			})
 		);
+}
+
+/** Installer et retirer : une à la fois, tous pôles confondus, et auditées. */
+function createAdministration(
+	context: { deps: BoardsDeps; state: State; send: Sender },
+	lock: Lock,
+	refresh: (poleIds: Iterable<string>) => Promise<void>
+) {
+	const { deps, state } = context;
+	const { repository, audit } = deps;
+	const inTurn = createInTurn(context, lock);
 
 	/** Un échec est audité avant de remonter. */
 	async function attempt<T>(entry: () => Omit<AuditEntry, 'result'>, run: () => Promise<T>) {
@@ -223,8 +263,12 @@ function createAdministration(deps: BoardsDeps, state: State, lock: Lock) {
 			const entry = { actorId, action: 'board.install', target: poleId, details };
 			const outcome = await attempt(
 				() => entry,
-				() => inTurn(poleId, () => place(deps, state, poleId, channel))
+				() => inTurn(poleId, () => place(context, poleId, channel))
 			);
+			// Un changement survenu pendant l'envoi n'a pas trouvé ce tableau.
+			if (outcome === 'installed') {
+				void refresh([poleId]);
+			}
 			const result = outcome === 'installed' ? 'success' : 'failure';
 			await audit.record({ ...entry, result });
 			return outcome;
@@ -260,11 +304,19 @@ function createAdministration(deps: BoardsDeps, state: State, lock: Lock) {
 export function createBoards(deps: BoardsDeps): Boards {
 	const state: State = { boards: new Map() };
 	const lock = createLocks();
-	const refresh = createRefresh(deps, state, lock);
-	const refreshAll = (): Promise<void> => refresh(state.boards.keys());
+	const send = createSender(deps);
+	const refresh = createRefresh(deps, state, lock, send);
+	const refreshAll = (options?: { force: boolean }): Promise<void> => {
+		if (options?.force) {
+			for (const board of state.boards.values()) {
+				board.force = true;
+			}
+		}
+		return refresh(state.boards.keys());
+	};
 
 	return {
-		...createAdministration(deps, state, lock),
+		...createAdministration({ deps, state, send }, lock, refresh),
 		async start(guild) {
 			state.guild = guild;
 			await load(deps, state);
@@ -272,6 +324,12 @@ export function createBoards(deps: BoardsDeps): Boards {
 		},
 		refresh,
 		refreshAll,
+		retry: (now) =>
+			refresh(
+				[...state.boards]
+					.filter(([, { retryAt }]) => retryAt !== undefined && retryAt <= now.getTime())
+					.map(([poleId]) => poleId)
+			),
 		poleOfChannel: (channelId) => poleOf(state, channelId),
 		channelOfPole: (poleId) => state.boards.get(poleId)?.channelId
 	};

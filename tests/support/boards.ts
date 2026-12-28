@@ -48,6 +48,8 @@ interface Payload {
 	readonly embeds: readonly EmbedBuilder[];
 	readonly components: readonly ActionRowBuilder<ButtonBuilder>[];
 	readonly allowedMentions: unknown;
+	readonly nonce?: string;
+	readonly enforceNonce?: boolean;
 }
 
 /** Ce que Discord reçoit d'un tableau. */
@@ -77,6 +79,9 @@ function createMessages(id: string, allowed: (name: PermissionName) => boolean) 
 	const messages = new Map<string, Stored>();
 	const failures: number[] = [];
 	const gates: Promise<void>[] = [];
+	const nonces = new Map<string, string>();
+	const sent: { nonce: string | undefined; enforceNonce: boolean | undefined }[] = [];
+	let lost = 0;
 	let count = 0;
 
 	/** L'échec demandé, le droit de voir, puis l'existence du message. */
@@ -100,9 +105,23 @@ function createMessages(id: string, allowed: (name: PermissionName) => boolean) 
 			if (!allowed('SendMessages') || !allowed('EmbedLinks')) {
 				throw discordError(50013);
 			}
-			count += 1;
-			const messageId = `${id}${String(count).padStart(3, '0')}`;
-			messages.set(messageId, serialized(payload));
+			const { nonce, enforceNonce } = payload;
+			sent.push({ nonce, enforceNonce });
+			// Comme Discord : un « nonce » imposé déjà vu rend le message existant.
+			let messageId = enforceNonce && nonce !== undefined ? nonces.get(nonce) : undefined;
+			if (messageId === undefined) {
+				count += 1;
+				messageId = `${id}${String(count).padStart(3, '0')}`;
+				messages.set(messageId, serialized(payload));
+				if (nonce !== undefined) {
+					nonces.set(nonce, messageId);
+				}
+			}
+			if (lost > 0) {
+				lost -= 1;
+				// Comme `@discordjs/rest` quand le délai expire.
+				throw Object.assign(new Error('requête abandonnée'), { name: 'AbortError' });
+			}
 			return { id: messageId };
 		})
 	);
@@ -124,6 +143,9 @@ function createMessages(id: string, allowed: (name: PermissionName) => boolean) 
 		send,
 		edit,
 		remove,
+		sent,
+		/** Le prochain envoi arrive, mais sa réponse se perd. */
+		loseReply: () => void (lost += 1),
 		fail: (code: number) => void failures.push(code),
 		/** Retient le prochain appel jusqu'à `release`. */
 		hold: () => {

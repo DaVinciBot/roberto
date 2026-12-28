@@ -6,17 +6,18 @@ import type { TaskCache } from '../cache.js';
 import { dayOf } from '../domain/dates.js';
 
 interface BoardsJobDeps {
-	readonly boards: Pick<Boards, 'refreshAll'>;
+	readonly boards: Pick<Boards, 'refreshAll' | 'retry'>;
 	readonly cache: Pick<TaskCache, 'loadedAt'>;
 }
 
 export function createBoardsJob({ boards, cache }: BoardsJobDeps): JobDefinition {
-	let done: string | undefined;
+	let day: string | undefined;
+	let loaded: number | undefined;
 
 	return defineJob({
 		name: 'tableaux',
 		description:
-			'Actualise les tableaux quand le jour change à Paris, et après chaque relecture complète.',
+			'Actualise les tableaux quand le jour change à Paris et après chaque relecture complète, et réessaie ceux en échec.',
 		everyMs: 60_000,
 		botPermissions: {
 			ViewChannel: "Accéder au salon d'un tableau.",
@@ -27,11 +28,17 @@ export function createBoardsJob({ boards, cache }: BoardsJobDeps): JobDefinition
 		// Le jour est comparé, pas l'heure : une minute manquée ne fait rien perdre. La
 		// relecture complète apporte les noms de pôles changés.
 		async run(now) {
-			const due = `${dayOf(now)} ${String(cache.loadedAt?.getTime())}`;
-			if (due !== done) {
-				done = due;
-				await boards.refreshAll();
+			const today = dayOf(now);
+			const load = cache.loadedAt?.getTime();
+			if (today === day && load === loaded) {
+				await boards.retry(now);
+				return;
 			}
+			// La nuit, tout est republié : un tableau supprimé à la main revient.
+			const force = day !== undefined && today !== day;
+			day = today;
+			loaded = load;
+			await boards.refreshAll({ force });
 		}
 	});
 }

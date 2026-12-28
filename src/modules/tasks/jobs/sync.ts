@@ -26,7 +26,7 @@ export function createSyncJob({ cache }: { readonly cache: TaskCache }): {
 	}
 
 	/** Un chargement raté n'arrête pas la lecture des changements. */
-	async function run(now: Date): Promise<void> {
+	async function read(now: Date): Promise<void> {
 		if (fullLoadDue(now)) {
 			const before = cache.loadedAt;
 			await cache.load();
@@ -36,6 +36,9 @@ export function createSyncJob({ cache }: { readonly cache: TaskCache }): {
 		}
 		await cache.refresh();
 	}
+
+	/** Un seul passage : le chargement raté suivi d'une lecture réussie ne se voit pas. */
+	const run = (now: Date): Promise<void> => cache.pass(() => read(now));
 
 	const job = defineJob({
 		name: 'sync',

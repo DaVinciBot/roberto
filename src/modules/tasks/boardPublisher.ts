@@ -9,6 +9,7 @@ import {
 	type Guild,
 	type GuildTextBasedChannel
 } from 'discord.js';
+import { randomBytes } from 'node:crypto';
 import type { Alerter } from '../../core/alerter.js';
 import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
@@ -24,20 +25,28 @@ export interface LiveBoard {
 	published?: string | undefined;
 	/** Le manque d'accès a déjà été signalé. */
 	alerted?: boolean;
+	/** Après un échec : l'instant à partir duquel réessayer. */
+	retryAt?: number | undefined;
+	/** Publier même un contenu inchangé : le message a pu être supprimé à la main. */
+	force?: boolean;
 }
 
 export interface PublisherDeps {
 	readonly repository: TasksRepository['boards'];
 	readonly alerter: Alerter;
 	readonly logger: Logger;
+	readonly now: () => Date;
 }
+
+/** Sans accès, seul un réglage sur le serveur répare : les essais sont espacés. */
+const DENIED_DELAY_MS = 900_000;
 
 export const fingerprint = ({ embeds }: MessagePayload): string => JSON.stringify(embeds);
 
 const codeOf = (error: unknown): unknown =>
 	error instanceof DiscordAPIError ? error.code : undefined;
 
-/** Un message envoyé mais non enregistré ne serait plus jamais tenu à jour : il est supprimé. */
+/** Un message déjà disparu n'est pas un échec. */
 export async function deleteQuietly(
 	logger: Logger,
 	channel: GuildTextBasedChannel,
@@ -46,50 +55,110 @@ export async function deleteQuietly(
 	try {
 		await channel.messages.delete(messageId);
 	} catch (error) {
+		const code = codeOf(error);
+		if (code === RESTJSONErrorCodes.UnknownMessage || code === RESTJSONErrorCodes.UnknownChannel) {
+			return;
+		}
 		const context = { channelId: channel.id, err: describeError(error) };
 		logger.warn(context, 'tâches : message de tableau non supprimé');
 	}
 }
 
-/** Envoie un tableau et l'enregistre, ou rien des deux. */
-export async function sendBoard(
-	{ repository, logger }: PublisherDeps,
-	poleId: string,
-	channel: GuildTextBasedChannel,
-	payload: MessagePayload
-): Promise<Board> {
-	const message = await channel.send(payload);
-	const board = { poleId, channelId: channel.id, messageId: message.id };
-	try {
-		await repository.save(board);
-	} catch (error) {
-		await deleteQuietly(logger, channel, message.id);
-		throw error;
-	}
-	return board;
+export interface SentBoard {
+	readonly board: Board;
+	/** Faux si le message peut montrer un contenu plus ancien. */
+	readonly fresh: boolean;
 }
 
+/**
+ * Envoie un tableau et l'enregistre, ou rien des deux. `@discordjs/rest` renvoie un envoi
+ * resté sans réponse : un « nonce » imposé évite à Discord d'en créer deux messages. Après un
+ * échec incertain, l'essai suivant dans le même salon reprend le même.
+ */
+export function createSender({ repository, logger }: PublisherDeps) {
+	/** Par pôle, l'envoi dont le sort est inconnu. */
+	const unsure = new Map<string, { channelId: string; nonce: string }>();
+
+	async function post(poleId: string, channel: GuildTextBasedChannel, payload: MessagePayload) {
+		const pending = unsure.get(poleId);
+		const again = pending?.channelId === channel.id ? pending.nonce : undefined;
+		// 24 caractères : Discord en accepte 25.
+		const nonce = again ?? randomBytes(12).toString('hex');
+		unsure.set(poleId, { channelId: channel.id, nonce });
+		try {
+			const message = await channel.send({ ...payload, nonce, enforceNonce: true });
+			unsure.delete(poleId);
+			return { id: message.id, reused: again !== undefined };
+		} catch (error) {
+			// Un refus de Discord est certain : aucun message n'existe.
+			if (error instanceof DiscordAPIError) {
+				unsure.delete(poleId);
+			}
+			throw error;
+		}
+	}
+
+	/** Discord a pu rendre le message du premier essai, avec son contenu d'alors. */
+	async function rewrite(
+		channel: GuildTextBasedChannel,
+		messageId: string,
+		payload: MessagePayload
+	): Promise<boolean> {
+		try {
+			await channel.messages.edit(messageId, payload);
+			return true;
+		} catch (error) {
+			const context = { channelId: channel.id, err: describeError(error) };
+			logger.warn(context, 'tâches : tableau non mis à jour');
+			return false;
+		}
+	}
+
+	return async (
+		poleId: string,
+		channel: GuildTextBasedChannel,
+		payload: MessagePayload
+	): Promise<SentBoard> => {
+		const { id, reused } = await post(poleId, channel, payload);
+		const board = { poleId, channelId: channel.id, messageId: id };
+		try {
+			await repository.save(board);
+		} catch (error) {
+			await deleteQuietly(logger, channel, id);
+			throw error;
+		}
+		return { board, fresh: !reused || (await rewrite(channel, id, payload)) };
+	};
+}
+
+export type Sender = ReturnType<typeof createSender>;
+
+/** Modifie le message, ou le republie s'il a disparu ; dit si le contenu est à jour. */
 async function push(
-	deps: PublisherDeps,
+	send: Sender,
 	channel: GuildTextBasedChannel,
 	poleId: string,
 	board: LiveBoard,
 	payload: MessagePayload
-): Promise<void> {
+): Promise<boolean> {
 	try {
 		await channel.messages.edit(board.messageId, payload);
+		return true;
 	} catch (error) {
 		if (codeOf(error) !== RESTJSONErrorCodes.UnknownMessage) {
 			throw error;
 		}
-		const sent = await sendBoard(deps, poleId, channel, payload);
-		board.messageId = sent.messageId;
+		const sent = await send(poleId, channel, payload);
+		board.messageId = sent.board.messageId;
+		return sent.fresh;
 	}
 }
 
-export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoard>) {
-	const { repository, alerter, logger } = deps;
-
+export function createPublisher(
+	{ repository, alerter, logger, now }: PublisherDeps,
+	boards: Map<string, LiveBoard>,
+	send: Sender
+) {
 	/** Sans audit : personne n'a agi. */
 	async function drop(poleId: string, channelId: string): Promise<void> {
 		await repository.remove(poleId);
@@ -101,14 +170,16 @@ export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoa
 		// L'état du message est incertain : la prochaine publication le réécrit.
 		board.published = undefined;
 		const code = codeOf(error);
+		const denied =
+			code === RESTJSONErrorCodes.MissingAccess || code === RESTJSONErrorCodes.MissingPermissions;
+		// Noté avant tout : le retrait d'un salon disparu peut lui aussi échouer.
+		board.retryAt = now().getTime() + (denied ? DENIED_DELAY_MS : 0);
 		if (code === RESTJSONErrorCodes.UnknownChannel) {
 			await drop(poleId, board.channelId);
 			return;
 		}
 		const context = { poleId, channelId: board.channelId, err: describeError(error) };
 		logger.warn(context, 'tâches : tableau non mis à jour');
-		const denied =
-			code === RESTJSONErrorCodes.MissingAccess || code === RESTJSONErrorCodes.MissingPermissions;
 		if (denied && !board.alerted) {
 			board.alerted = true;
 			await alerter.alert({ source: 'tasks/tableau', error, reference: newReference() });
@@ -133,11 +204,13 @@ export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoa
 				return;
 			}
 			const payload = render();
-			if (!payload || fingerprint(payload) === board.published) {
+			if (!payload || (!board.force && fingerprint(payload) === board.published)) {
 				return;
 			}
-			await push(deps, channel, poleId, board, payload);
-			board.published = fingerprint(payload);
+			board.force = false;
+			const fresh = await push(send, channel, poleId, board, payload);
+			board.published = fresh ? fingerprint(payload) : undefined;
+			board.retryAt = fresh ? undefined : now().getTime();
 			board.alerted = false;
 		} catch (error) {
 			await failed(poleId, board, error).catch((failure: unknown) => {

@@ -131,6 +131,52 @@ describe('panne', () => {
 	});
 });
 
+describe('état des lectures annoncé', () => {
+	async function watched() {
+		const h = await loaded(task('a'));
+		const seen: boolean[] = [];
+		h.cache.onStaleChange(() => void seen.push(h.cache.stale));
+		return { ...h, seen };
+	}
+
+	it('prévient à chaque changement', async () => {
+		const h = await watched();
+		h.store.fail('listChangedSince', down());
+
+		await h.later();
+		await h.later();
+
+		expect(h.seen).toEqual([true, false]);
+	});
+
+	it("ne prévient pas d'un aller-retour au cours du même passage", async () => {
+		const h = await watched();
+		h.store.fail('listAll', down());
+
+		await h.cache.pass(async () => {
+			await h.cache.load();
+			expect(h.cache.stale).toBe(false);
+			await h.cache.refresh();
+		});
+
+		expect(h.seen).toEqual([]);
+		expect(h.cache.stale).toBe(false);
+	});
+
+	it('prévient une fois quand le passage finit périmé', async () => {
+		const h = await watched();
+		h.store.fail('listAll', down());
+		h.store.fail('listChangedSince', down());
+
+		await h.cache.pass(async () => {
+			await h.cache.load();
+			await h.cache.refresh();
+		});
+
+		expect(h.seen).toEqual([true]);
+	});
+});
+
 describe('courses', () => {
 	it.each(['listChangedSince', 'listAll'] as const)(
 		"%s partie avant une écriture n'écrase pas celle-ci",

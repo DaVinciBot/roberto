@@ -28,8 +28,10 @@ export interface TaskCache {
 	readonly updatedAt: Date;
 	/** Le début du dernier `load` réussi. */
 	readonly loadedAt: Date | undefined;
-	/** La dernière lecture a échoué. */
+	/** La dernière lecture a échoué ; pendant un passage, l'état d'avant lui. */
 	readonly stale: boolean;
+	/** Plusieurs lectures en un passage : un changement de `stale` n'est annoncé qu'à sa fin. */
+	pass(run: () => Promise<void>): Promise<void>;
 	/** Reçoit les anciens et les nouveaux pôles des tâches changées. */
 	onChange(listener: (poleIds: ReadonlySet<string>) => void): void;
 	/** Prévenu quand `stale` change. */
@@ -47,10 +49,6 @@ function createEntries(deps: CacheDeps) {
 	const listeners = createListeners<[ReadonlySet<string>]>(
 		deps.logger,
 		'tâches : abonné aux changements en échec'
-	);
-	const staleListeners = createListeners<[]>(
-		deps.logger,
-		"tâches : abonné à l'état des lectures en échec"
 	);
 
 	/** Sans `task`, ou archivée, elle sort du cache. */
@@ -78,7 +76,7 @@ function createEntries(deps: CacheDeps) {
 		}
 	}
 
-	return { tasks, completions, listeners, staleListeners, apply, notify };
+	return { tasks, completions, listeners, apply, notify };
 }
 
 interface Snapshot {
@@ -160,7 +158,33 @@ function createOutage(logger: CacheDeps['logger'], snapshot: Snapshot) {
 	};
 }
 
-function createReads(context: ReadContext) {
+/** `stale` tel qu'on le voit du dehors : un aller-retour au cours d'un passage ne se voit pas. */
+function createStaleness(logger: CacheDeps['logger'], snapshot: Snapshot) {
+	const listeners = createListeners<[]>(logger, "tâches : abonné à l'état des lectures en échec");
+	let announced = snapshot.stale;
+	let passes = 0;
+
+	function announce(): void {
+		if (passes === 0 && snapshot.stale !== announced) {
+			announced = snapshot.stale;
+			listeners.emit();
+		}
+	}
+
+	async function pass(run: () => Promise<void>): Promise<void> {
+		passes += 1;
+		try {
+			await run();
+		} finally {
+			passes -= 1;
+			announce();
+		}
+	}
+
+	return { announce, pass, current: () => announced, onChange: listeners.add };
+}
+
+function createReads(context: ReadContext, announce: () => void) {
 	const { deps, entries, snapshot, written } = context;
 	const { fetchAll, fetchChanged } = createFetches(context);
 	let queue = Promise.resolve();
@@ -174,17 +198,14 @@ function createReads(context: ReadContext) {
 		written.clear();
 		entries.completions.flush();
 		let commit: Commit;
-		const wasStale = snapshot.stale;
-		const notifyStale = (): void => {
-			if (snapshot.stale !== wasStale) {
-				entries.staleListeners.emit();
-			}
-		};
 		try {
 			commit = await fetch();
 		} catch (error) {
-			failed(error, full, mayReject);
-			notifyStale();
+			try {
+				failed(error, full, mayReject);
+			} finally {
+				announce();
+			}
 			return;
 		}
 		const changed = new Set<string>();
@@ -194,7 +215,7 @@ function createReads(context: ReadContext) {
 		}
 		succeeded(full);
 		entries.notify(changed);
-		notifyStale();
+		announce();
 	}
 
 	function inTurn(run: () => Promise<void>): Promise<void> {
@@ -233,7 +254,9 @@ export function createTaskCache(deps: CacheDeps): TaskCache {
 		stale: false
 	};
 	const written = new Set<string>();
-	const { load, refresh } = createReads({ deps, entries, snapshot, written });
+	const staleness = createStaleness(deps.logger, snapshot);
+	const context = { deps, entries, snapshot, written };
+	const { load, refresh } = createReads(context, staleness.announce);
 
 	function write(id: string, task: Task | undefined): void {
 		written.add(id);
@@ -262,9 +285,10 @@ export function createTaskCache(deps: CacheDeps): TaskCache {
 			return snapshot.loadedAt;
 		},
 		get stale() {
-			return snapshot.stale;
+			return staleness.current();
 		},
+		pass: staleness.pass,
 		onChange: listeners.add,
-		onStaleChange: entries.staleListeners.add
+		onStaleChange: staleness.onChange
 	};
 }
