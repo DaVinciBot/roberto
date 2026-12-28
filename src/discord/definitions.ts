@@ -132,6 +132,10 @@ export interface ModuleDefinition {
 	readonly commands: readonly CommandDefinition[];
 	readonly components: readonly ComponentDefinition[];
 	readonly jobs: readonly JobDefinition[];
+	/**
+	 * Rappelé après une `TransientError`, jamais pendant un appel en cours : le refaire ne
+	 * doit rien doubler. Toute autre erreur arrête le module jusqu'au redémarrage.
+	 */
 	start?(guild: Guild): Promise<void>;
 	/**
 	 * Appelé à l'arrêt : ne commence plus rien en fond, et finit quand ce qui était en

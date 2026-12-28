@@ -31,7 +31,7 @@ interface RouterDeps {
 	i18n: I18n;
 	logger: Logger;
 	alerter: Alerter;
-	/** Faux tant que le module n'a pas démarré, et pour de bon s'il a échoué. */
+	/** Faux tant que le module n'a pas démarré. */
 	isAvailable: (module: string) => boolean;
 }
 

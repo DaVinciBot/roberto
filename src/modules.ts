@@ -1,6 +1,7 @@
 /*
  * Chargement et démarrage des modules. Un module n'est disponible qu'après un
- * `start` réussi ; sinon il reste arrêté jusqu'au prochain redémarrage.
+ * `start` réussi. Après une panne passagère ou un démarrage trop long, il est réessayé
+ * jusqu'à réussir ; après toute autre erreur, il reste arrêté jusqu'au prochain redémarrage.
  */
 
 import type { Guild } from 'discord.js';
@@ -10,6 +11,9 @@ import type { Logger } from './core/logger.js';
 import type { ModuleDefinition, ModuleDeps } from './discord/definitions.js';
 
 const START_TIMEOUT_MS = 30_000;
+/** Entre deux essais : une minute, puis le double, 15 minutes au plus. */
+const FIRST_RETRY_MS = 60_000;
+const MAX_RETRY_MS = 15 * 60_000;
 
 /**
  * Construit les modules puis leurs textes, tirés de leurs définitions. Le `t`
@@ -25,38 +29,125 @@ export function loadModules(
 	return { modules, i18n };
 }
 
-/**
- * @throws {TransientError} si `start` n'a pas fini à temps : sa fin ne compte plus,
- * et un échec tardif est seulement journalisé, l'alerte étant déjà partie.
- */
-async function startInTime(module: ModuleDefinition, guild: Guild, logger: Logger): Promise<void> {
-	if (!module.start) {
-		return;
-	}
-	const started = module.start(guild);
+interface LifecycleDeps {
+	readonly logger: Logger;
+	/** Un module cesse de marcher : une fois par panne passagère, pas une fois par essai. */
+	readonly onFailure: (module: string, error: unknown) => void;
+}
+
+/** L'échec d'un essai, ou rien s'il a réussi. */
+type Outcome = { readonly error: unknown } | undefined;
+
+const sourceOf = (module: ModuleDefinition): string => `module/${module.name}`;
+
+/** Attend au plus ce délai : au-delà, l'essai continue mais ne retient plus le démarrage. */
+async function inTime(attempt: Promise<Outcome>): Promise<Outcome> {
 	let timer: NodeJS.Timeout | undefined;
-	const limit = new Promise<never>((_, reject) => {
+	const limit = new Promise<Outcome>((resolve) => {
 		timer = setTimeout(() => {
-			started.catch((error: unknown) => {
-				const context = { source: `module/${module.name}`, error: describeError(error) };
-				logger.warn(context, 'module en échec après le délai de démarrage');
-			});
-			reject(new TransientError('module pas démarré à temps', 'StartTimeout'));
+			resolve({ error: new TransientError('module pas démarré à temps', 'StartTimeout') });
 		}, START_TIMEOUT_MS);
 	});
 	try {
-		await Promise.race([started, limit]);
+		return await Promise.race([attempt, limit]);
 	} finally {
 		clearTimeout(timer);
 	}
 }
 
-export function createModuleLifecycle(modules: readonly ModuleDefinition[], logger: Logger) {
+/** Une attente que l'arrêt coupe aussitôt. */
+function createPause() {
+	let stop: () => void = () => undefined;
+	const stopped = new Promise<void>((resolve) => {
+		stop = resolve;
+	});
+	async function pause(delayMs: number): Promise<void> {
+		let timer: NodeJS.Timeout | undefined;
+		const delay = new Promise<void>((resolve) => {
+			timer = setTimeout(resolve, delayMs);
+		});
+		await Promise.race([delay, stopped]);
+		clearTimeout(timer);
+	}
+	return { pause, stop };
+}
+
+/** Démarre les modules, et reprend ceux qu'une panne passagère a empêchés de démarrer. */
+function createStarter(available: Set<string>, { logger, onFailure }: LifecycleDeps) {
+	const { pause, stop } = createPause();
+	let stopped = false;
+
+	/** Un démarrage qui aboutit pendant l'arrêt ne compte plus. */
+	function markAvailable(name: string): void {
+		if (!stopped) {
+			available.add(name);
+		}
+	}
+
+	async function attempt(module: ModuleDefinition, guild: Guild): Promise<Outcome> {
+		if (stopped) {
+			return undefined;
+		}
+		try {
+			await module.start?.(guild);
+		} catch (error) {
+			return { error };
+		}
+		markAvailable(module.name);
+		return undefined;
+	}
+
+	/** Un essai à la fois : le suivant attend la fin de celui en cours, même très en retard. */
+	async function retry(
+		module: ModuleDefinition,
+		guild: Guild,
+		running: Promise<Outcome>
+	): Promise<void> {
+		const source = sourceOf(module);
+		let failed = await running;
+		for (let delayMs = FIRST_RETRY_MS; failed && !stopped; delayMs *= 2) {
+			const { error } = failed;
+			// Réessayer n'y changerait rien : à corriger, puis à redémarrer.
+			if (!(error instanceof TransientError)) {
+				onFailure(module.name, error);
+				return;
+			}
+			const wait = Math.min(delayMs, MAX_RETRY_MS);
+			const context = { source, delayMs: wait, error: describeError(error) };
+			logger.warn(context, 'module pas démarré : nouvel essai prévu');
+			await pause(wait);
+			failed = await attempt(module, guild);
+		}
+		if (!stopped) {
+			logger.info({ source }, 'module démarré après un échec');
+		}
+	}
+
+	return {
+		async start(module: ModuleDefinition, guild: Guild): Promise<void> {
+			const first = attempt(module, guild);
+			const failed = await inTime(first);
+			if (failed) {
+				onFailure(module.name, failed.error);
+				if (failed.error instanceof TransientError) {
+					void retry(module, guild, first);
+				}
+			}
+		},
+		stop(): void {
+			stopped = true;
+			stop();
+		}
+	};
+}
+
+export function createModuleLifecycle(modules: readonly ModuleDefinition[], deps: LifecycleDeps) {
 	const available = new Set<string>();
 	const isAvailable = (name: string): boolean => available.has(name);
+	const starter = createStarter(available, deps);
 	return {
 		isAvailable,
-		/** Les tâches de tous les modules ; celles d'un module arrêté ne font rien. */
+		/** Les tâches de tous les modules ; celles d'un module indisponible ne font rien. */
 		jobs: modules.flatMap((module) =>
 			module.jobs.map((job) => ({
 				name: job.name,
@@ -64,14 +155,29 @@ export function createModuleLifecycle(modules: readonly ModuleDefinition[], logg
 				run: (now: Date) => (isAvailable(module.name) ? job.run(now) : Promise.resolve())
 			}))
 		),
-		/** Rejette si le module ne démarre pas. */
-		async start(module: ModuleDefinition, guild: Guild): Promise<void> {
-			await startInTime(module, guild, logger);
-			available.add(module.name);
-		},
-		/** Arrête aussi un module pas démarré à temps : il peut encore travailler. */
+		/** Ne rejette jamais. Finit avec le premier essai ; les suivants se font en fond. */
+		start: (module: ModuleDefinition, guild: Guild): Promise<void> => starter.start(module, guild),
+		/**
+		 * Plus aucun essai ne commence. Arrête aussi un module indisponible, qui peut encore
+		 * travailler, et attend tous les arrêts.
+		 *
+		 * @throws la première erreur, une fois tous les modules arrêtés.
+		 */
 		async stop(): Promise<void> {
-			await Promise.all(modules.map(async (module) => module.stop?.()));
+			starter.stop();
+			const results = await Promise.allSettled(modules.map(async (module) => module.stop?.()));
+			const failures = modules.flatMap((module, index) => {
+				const result = results[index];
+				return result?.status === 'rejected' ? [{ module, error: result.reason as unknown }] : [];
+			});
+			for (const { module, error } of failures) {
+				const context = { source: sourceOf(module), error: describeError(error) };
+				deps.logger.error(context, 'module mal arrêté');
+			}
+			const [first] = failures;
+			if (first) {
+				throw first.error;
+			}
 		}
 	};
 }

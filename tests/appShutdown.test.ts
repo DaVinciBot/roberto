@@ -52,6 +52,25 @@ describe('arrêt', () => {
 		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
 	});
 
+	it("attend l'arrêt des autres modules quand l'un échoue, alerte et sort en 1", async () => {
+		let finish: () => void = () => undefined;
+		const slow = () => new Promise<void>((resolve) => (finish = resolve));
+		const { app, discord, exit, sources } = setup([
+			module('a', { stop: () => Promise.reject(new Error()) }),
+			module('b', { stop: slow })
+		]);
+		await app.start();
+
+		const stopped = app.stop();
+		await settle();
+		expect(discord.destroy).not.toHaveBeenCalled();
+		finish();
+		await stopped;
+
+		expect(sources()).toEqual(['shutdown/modules']);
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+	});
+
 	it("force la sortie quand un module ne s'arrête pas", async () => {
 		const { app, exit } = setup([module('a', { stop: never })]);
 		await app.start();

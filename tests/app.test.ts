@@ -1,7 +1,7 @@
 import { Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isConnected } from '../src/app.js';
-import { ConfigError } from '../src/core/errors.js';
+import { ConfigError, TransientError } from '../src/core/errors.js';
 import { createI18n } from '../src/core/i18n.js';
 import { command, component } from './discord/fixtures.js';
 import { job, module, never, settle, setup } from './support/app.js';
@@ -464,21 +464,46 @@ describe('modules isolés', () => {
 		await context.app.stop();
 	});
 
-	it('laisse arrêté un module qui réussit après le délai', async () => {
+	it('rend disponible un module qui réussit après le délai', async () => {
 		let finish: () => void = () => undefined;
 		const late = featured('a', () => new Promise<void>((resolve) => (finish = resolve)));
 		const context = setup([late.definition]);
 		const started = context.app.start();
 		await vi.advanceTimersByTimeAsync(30_000);
 		await started;
-
-		finish();
 		await vi.advanceTimersByTimeAsync(5000);
-
 		expect(await send(context, { commandName: 'a' })).toEqual([unavailable]);
 		expect(late.run).not.toHaveBeenCalled();
+
+		finish();
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(await send(context, { commandName: 'a' })).toEqual([]);
+		expect(late.run).toHaveBeenCalledOnce();
 		expect(context.sources()).toEqual(['module/a']);
 		await context.app.stop();
+	});
+
+	it('reprend seul un module après une panne passagère, avec une seule alerte', async () => {
+		let down = true;
+		const start = () => (down ? Promise.reject(new TransientError('panne')) : Promise.resolve());
+		const broken = featured('a', start);
+		const sound = featured('b', () => Promise.resolve());
+		const context = setup([broken.definition, sound.definition]);
+
+		await context.app.start();
+		await vi.advanceTimersByTimeAsync(5 * 60_000);
+		expect(broken.run).not.toHaveBeenCalled();
+		expect(sound.run).toHaveBeenCalled();
+		expect(await send(context, { kind: 'button', customId: 'a:confirm:' })).toEqual([unavailable]);
+		down = false;
+		await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+		expect(broken.run).toHaveBeenCalled();
+		expect(await send(context, { commandName: 'a' })).toEqual([]);
+		expect(context.sources()).toEqual(['module/a']);
+		await context.app.stop();
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it("répond indisponible tant que le démarrage du module n'est pas fini", async () => {

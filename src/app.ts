@@ -205,11 +205,7 @@ async function startModules(app: State, guild: Guild): Promise<void> {
 		if (stopping(app)) {
 			return;
 		}
-		try {
-			await app.lifecycle.start(module, guild);
-		} catch (error) {
-			startupFailed(app, `module/${module.name}`, error);
-		}
+		await app.lifecycle.start(module, guild);
 	}
 }
 
@@ -285,7 +281,12 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 	const stopRequested = new Promise<void>((resolve) => {
 		requestStop = resolve;
 	});
-	const lifecycle = createModuleLifecycle(deps.modules, deps.logger);
+	const lifecycle = createModuleLifecycle(deps.modules, {
+		logger: deps.logger,
+		onFailure: (module, error) => {
+			startupFailed(app, `module/${module}`, error);
+		}
+	});
 	const app: State = {
 		...deps,
 		config,
