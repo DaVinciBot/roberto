@@ -24,6 +24,8 @@ interface RappelsDeps {
 	readonly settings: TasksRepository['settings'];
 	readonly accounts: Pick<Accounts, 'notionIdOf'>;
 	readonly audit: AuditLog;
+	/** Les réglages personnels d'une personne ont pu changer. */
+	readonly changed: (discordId: string) => void;
 }
 
 function addOptions(sub: SlashCommandSubcommandBuilder, t: Translate): void {
@@ -140,7 +142,7 @@ async function bureau(
 }
 
 async function mine(
-	{ settings, accounts }: RappelsDeps,
+	{ settings, accounts, changed }: RappelsDeps,
 	save: Save,
 	given: { actorId: string; patch: MemberSettings; reset: boolean; t: Translate }
 ): Promise<string> {
@@ -153,6 +155,9 @@ async function mine(
 		await save({ actorId, target: actorId, fields }, async () => {
 			const own = { ...(reset ? {} : await settings.member(actorId)), ...patch };
 			await settings.saveMember(actorId, Object.keys(own).length > 0 ? own : null);
+		}).finally(() => {
+			// Même après un échec : la réponse a pu se perdre après l'écriture.
+			changed(actorId);
 		});
 	}
 	const own = (await settings.member(actorId)) ?? {};

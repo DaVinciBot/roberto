@@ -60,13 +60,39 @@ interface Failure {
 	readonly delivered: boolean;
 }
 
+/** Discord ne reconnaît un « nonce » que quelques minutes. */
+const NONCE_MS = 180_000;
+
+/** Les prochains appels, retenus ou refusés. */
+function createGate() {
+	const failures: Error[] = [];
+	const gates: Promise<void>[] = [];
+	return {
+		async pass(): Promise<void> {
+			const failure = failures.shift();
+			await gates.shift();
+			if (failure) {
+				throw failure;
+			}
+		},
+		fail: (error: Error) => void failures.push(error),
+		hold: () => {
+			const { promise, release } = deferred();
+			gates.push(promise);
+			return { release };
+		}
+	};
+}
+
 /** Une boîte de réception : un message privé ou un salon. */
-function createBox() {
+function createBox(now: () => Date) {
 	const messages: Received[] = [];
 	const attempts: (string | undefined)[] = [];
-	const nonces = new Set<string>();
+	const nonces = new Map<string, number>();
 	const failures: Failure[] = [];
 	const gates: Promise<void>[] = [];
+	/** La lecture du salon, ou l'ouverture du message privé. */
+	const opening = createGate();
 
 	function deliver(payload: Payload): void {
 		const { content = '', embeds = [], allowedMentions, nonce, enforceNonce } = payload;
@@ -77,10 +103,11 @@ function createBox() {
 			throw apiError(50035, 400);
 		}
 		if (enforceNonce && nonce !== undefined) {
-			if (nonces.has(nonce)) {
+			const seen = nonces.get(nonce);
+			if (seen !== undefined && now().getTime() - seen < NONCE_MS) {
 				return;
 			}
-			nonces.add(nonce);
+			nonces.set(nonce, now().getTime());
 		}
 		const text = [content, embed?.title, embed?.description].filter(Boolean).join('\n');
 		messages.push({ content, text, allowedMentions, nonce });
@@ -103,6 +130,7 @@ function createBox() {
 		messages,
 		attempts,
 		send,
+		opening,
 		fail: (error: Error, delivered = false) => void failures.push({ error, delivered }),
 		hold: () => {
 			const { promise, release } = deferred();
@@ -114,34 +142,44 @@ function createBox() {
 
 type Box = ReturnType<typeof createBox>;
 
-function createServer() {
+function createServer(now: () => Date) {
 	const boxes = new Map<string, Box>();
 	const roles = new Map<string, string[]>();
 	const cached = new Map<string, unknown>();
 	const fetches: { user: string; force: boolean | undefined }[] = [];
 	const box = (id: string): Box => {
-		const found = boxes.get(id) ?? createBox();
+		const found = boxes.get(id) ?? createBox(now);
 		boxes.set(id, found);
 		return found;
 	};
 	const member = (id: string, held: readonly string[]) => ({
 		id,
 		roles: { cache: new Map(held.map((role) => [role, { id: role }])) },
-		send: box(id).send
+		createDM: async () => {
+			await box(id).opening.pass();
+			return { send: box(id).send };
+		},
+		/** Comme discord.js : ouvrir, puis envoyer. */
+		send: async (payload: Payload) => {
+			await box(id).opening.pass();
+			return box(id).send(payload);
+		}
 	});
-	const fetch = vi.fn(({ user, force }: { user: string; force?: boolean }) => {
+	const lookups = createGate();
+	const fetch = vi.fn(async ({ user, force }: { user: string; force?: boolean }) => {
 		fetches.push({ user, force });
+		await lookups.pass();
 		const known = force ? undefined : cached.get(user);
 		if (known) {
-			return Promise.resolve(known);
+			return known;
 		}
 		const held = roles.get(user);
 		if (!held) {
-			return Promise.reject(apiError(10007, 404));
+			throw apiError(10007, 404);
 		}
 		const found = member(user, held);
 		cached.set(user, found);
-		return Promise.resolve(found);
+		return found;
 	});
 	const channel = (id: string) => ({
 		id,
@@ -155,13 +193,19 @@ function createServer() {
 	const guild = {
 		id: GUILD_ID,
 		members: { me: {}, fetch },
-		channels: { fetch: (id: string) => Promise.resolve(channel(id)) }
+		channels: {
+			fetch: async (id: string) => {
+				await box(id).opening.pass();
+				return channel(id);
+			}
+		}
 	};
 	return {
 		guild: guild as unknown as Guild,
 		box,
 		roles,
 		fetches,
+		lookups,
 		/** Le membre tel que le cache le garde encore. */
 		remember: (id: string) => cached.set(id, member(id, roles.get(id) ?? []))
 	};
@@ -198,7 +242,7 @@ export async function createRemindersHarness(options: RemindersOptions = {}) {
 		{ id: BOB.notionId, name: 'Bob' }
 	);
 	const repository = createMemoryRepository();
-	const server = createServer();
+	const server = createServer(() => clock.now);
 	for (const account of [ADA, BOB]) {
 		await repository.accounts.link(account);
 		server.roles.set(account.discordId, [BUREAU_ROLE_ID]);

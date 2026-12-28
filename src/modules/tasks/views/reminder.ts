@@ -10,6 +10,7 @@ import { addDays, dayOf, deadlineDay } from '../domain/dates.js';
 import { isOverdue } from '../domain/sorting.js';
 import type { Day, Task } from '../domain/task.js';
 import { fitted } from './board.js';
+import { notionUrl } from './card.js';
 
 const SHOWN = 20;
 /** Sous les 4096 caractères d'une description, avec la place du reste et de l'heure. */
@@ -56,12 +57,22 @@ function when(task: Task, today: Day, t: Translate): string | undefined {
 	return isOverdue(task, today) ? t('tasks:board.overdue', { date }) : date;
 }
 
+/** Une adresse qui ne peut pas fermer le lien ni en ouvrir un autre. */
+function linkable(url: string): string | undefined {
+	return /[()[\]<>\s]/.test(url) ? undefined : notionUrl(url);
+}
+
+/** Une adresse dans un titre ne doit pas devenir un lien : Discord refuserait aussi le nôtre. */
+function label({ title }: Task, t: Translate): string {
+	return title.trim() === ''
+		? t('tasks:board.untitled')
+		: fitted(title, TITLE_MAX, 2 * TITLE_MAX).replaceAll('://', ':\u200b//');
+}
+
 function line(task: Task, { inChannel, today }: Addressee, t: Translate): string {
-	const title =
-		task.title.trim() === ''
-			? t('tasks:board.untitled')
-			: fitted(task.title, TITLE_MAX, 2 * TITLE_MAX);
-	const linked = inChannel ? title : `[${title}](${task.url})`;
+	const title = label(task, t);
+	const url = inChannel ? undefined : linkable(task.url);
+	const linked = url === undefined ? title : `[${title}](${url})`;
 	const day = when(task, today, t);
 	return day === undefined ? `• ${linked}` : `• ${linked} · ${day}`;
 }
@@ -128,8 +139,5 @@ export function renderReminder(
 }
 
 export function renderAssignment(task: Task, to: Addressee, t: Translate): ReminderMessage {
-	const content = to.inChannel
-		? t('tasks:reminder.assignedMention', { member: userMention(to.discordId) })
-		: t('tasks:reminder.assigned');
-	return message(to, content, line(task, to, t));
+	return message(to, t('tasks:reminder.assigned'), line(task, to, t));
 }

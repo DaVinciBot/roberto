@@ -145,7 +145,7 @@ function description(text: string | undefined, t: Translate): string {
 }
 
 /** Seulement une adresse https de Notion. */
-function notionUrl(url: string): string | undefined {
+export function notionUrl(url: string): string | undefined {
 	if (!URL.canParse(url) || url.length > URL_MAX) {
 		return undefined;
 	}

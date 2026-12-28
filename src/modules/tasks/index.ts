@@ -147,7 +147,7 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 		locales: { fr },
 		commands: [
 			createCompteCommand({ accounts, cache, bureauRoleId }),
-			createRappelsCommand({ settings, accounts, audit: deps.audit }),
+			createRappelsCommand({ settings, accounts, audit: deps.audit, changed: reminders.forget }),
 			createTableauCommand({ boards, cache, allowedCategoryIds }),
 			...creation.commands,
 			...consultation.commands

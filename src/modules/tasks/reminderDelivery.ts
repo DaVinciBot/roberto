@@ -18,6 +18,7 @@ import { isAllowed, memberRoleIds } from '../../discord/access.js';
 import type { Boards } from './boards.js';
 import type { DestinationKey } from './domain/reminders.js';
 import type { Task } from './domain/task.js';
+import { isCertain } from './reminderErrors.js';
 import type { TasksRepository } from './repository.js';
 import type { ReminderMessage } from './views/reminder.js';
 
@@ -29,14 +30,19 @@ export interface DeliveryDeps {
 	readonly t: Translate;
 }
 
-export interface Envelope {
-	readonly guild: Guild;
-	readonly member: GuildMember;
-	readonly destination: DestinationKey;
+export interface Letter {
 	readonly message: ReminderMessage;
 	readonly nonce: string;
 	/** Pour trouver où signaler des messages privés fermés. */
 	readonly tasks: readonly Task[];
+}
+
+/** Poste dans une destination déjà ouverte : seul cet appel peut créer un message. */
+export type Post = (letter: Letter) => Promise<void>;
+
+interface Closed {
+	readonly guild: Guild;
+	readonly member: GuildMember;
 }
 
 /** Le même pour les mêmes parties : Discord ne crée pas deux messages d'un même « nonce ». */
@@ -46,18 +52,24 @@ export const nonceOf = (...parts: string[]): string =>
 const codeOf = (error: unknown): unknown =>
 	error instanceof DiscordAPIError ? error.code : undefined;
 
-async function sendToChannel(guild: Guild, channelId: string, payload: object): Promise<void> {
+async function textChannel(guild: Guild, channelId: string) {
 	const channel = await guild.channels.fetch(channelId);
 	if (!channel?.isTextBased()) {
 		throw new DataError('salon de rappel introuvable');
 	}
-	await channel.send(payload);
+	return channel;
 }
 
+const isClosedDm = (error: unknown): boolean =>
+	codeOf(error) === RESTJSONErrorCodes.CannotSendMessagesToThisUser;
+
 /** Sans titre, et une seule fois tant qu'aucun message privé n'est repassé. */
-async function noticeClosed(deps: DeliveryDeps, envelope: Envelope): Promise<void> {
+async function noticeClosed(
+	deps: DeliveryDeps,
+	{ guild, member }: Closed,
+	{ tasks, nonce }: Letter
+): Promise<void> {
 	const { repository, boards, logger, t } = deps;
-	const { guild, member, tasks, nonce } = envelope;
 	const channelId = tasks
 		.map(({ poleIds: [first] }) => (first === undefined ? undefined : boards.channelOfPole(first)))
 		.find((id) => id !== undefined);
@@ -65,26 +77,72 @@ async function noticeClosed(deps: DeliveryDeps, envelope: Envelope): Promise<voi
 		logger.info('tâches : messages privés fermés, aucun tableau pour le signaler');
 		return;
 	}
+	const warn = (error: unknown): void => {
+		const context = { userId: member.id, err: describeError(error) };
+		logger.warn(context, 'tâches : messages privés fermés non signalés');
+	};
+	/** Le signalement reste à faire : la prochaine fois le tentera. */
+	const release = () => repository.dmFailures.clear(member.id).catch(warn);
+	let channel;
 	try {
 		if (!(await repository.dmFailures.claimNotice(member.id))) {
 			return;
 		}
-		await sendToChannel(guild, channelId, {
+		channel = await textChannel(guild, channelId);
+	} catch (error) {
+		warn(error);
+		await release();
+		return;
+	}
+	try {
+		await channel.send({
 			content: t('tasks:reminder.closedDms', { member: userMention(member.id) }),
 			allowedMentions: { users: [member.id] },
 			nonce: nonceOf('messages fermés', nonce),
 			enforceNonce: true
 		});
 	} catch (error) {
-		// Le signalement reste à faire : la prochaine fois le tentera.
-		await repository.dmFailures.clear(member.id).catch(() => undefined);
-		const context = { userId: member.id, err: describeError(error) };
-		logger.warn(context, 'tâches : messages privés fermés non signalés');
+		warn(error);
+		// Peut-être arrivé : le reprendre le signalerait deux fois.
+		if (isCertain(error)) {
+			await release();
+		}
 	}
 }
 
+const payloadOf = ({ message, nonce }: Letter) => ({ ...message, nonce, enforceNonce: true });
+
+/** Des messages privés fermés ne sont pas un échec : rien ne sert de réessayer. */
+async function openDm(deps: DeliveryDeps, closed: Closed): Promise<Post> {
+	const { member } = closed;
+	let dm;
+	try {
+		dm = await member.createDM();
+	} catch (error) {
+		if (!isClosedDm(error)) {
+			throw error;
+		}
+		return (letter) => noticeClosed(deps, closed, letter);
+	}
+	return async (letter) => {
+		try {
+			await dm.send(payloadOf(letter));
+		} catch (error) {
+			if (!isClosedDm(error)) {
+				throw error;
+			}
+			await noticeClosed(deps, closed, letter);
+			return;
+		}
+		await deps.repository.dmFailures.clear(member.id).catch((error: unknown) => {
+			const context = { userId: member.id, err: describeError(error) };
+			deps.logger.warn(context, 'tâches : signalement des messages privés non réarmé');
+		});
+	};
+}
+
 export function createDelivery(deps: DeliveryDeps) {
-	const { bureauRoleId, repository, logger } = deps;
+	const { bureauRoleId } = deps;
 
 	/** La personne, si elle a encore le rôle : lue auprès de Discord, pas du cache. */
 	async function bureauMember(guild: Guild, id: string): Promise<GuildMember | undefined> {
@@ -103,30 +161,22 @@ export function createDelivery(deps: DeliveryDeps) {
 		return isAllowed(memberRoleIds(member), { anyOf: ['bureau'] }, roles) ? member : undefined;
 	}
 
-	/** Des messages privés fermés ne sont pas un échec : rien ne sert de réessayer. */
-	async function send(envelope: Envelope): Promise<void> {
-		const { guild, member, destination, message, nonce } = envelope;
-		const payload = { ...message, nonce, enforceNonce: true };
-		if (destination !== 'dm') {
-			await sendToChannel(guild, destination.slice('channel:'.length), payload);
-			return;
+	/** Ouvre le salon ou le message privé, sans rien poster. */
+	async function open(
+		guild: Guild,
+		member: GuildMember,
+		destination: DestinationKey
+	): Promise<Post> {
+		if (destination === 'dm') {
+			return openDm(deps, { guild, member });
 		}
-		try {
-			await member.send(payload);
-		} catch (error) {
-			if (codeOf(error) !== RESTJSONErrorCodes.CannotSendMessagesToThisUser) {
-				throw error;
-			}
-			await noticeClosed(deps, envelope);
-			return;
-		}
-		await repository.dmFailures.clear(member.id).catch((error: unknown) => {
-			const context = { userId: member.id, err: describeError(error) };
-			logger.warn(context, 'tâches : signalement des messages privés non réarmé');
-		});
+		const channel = await textChannel(guild, destination.slice('channel:'.length));
+		return async (letter) => {
+			await channel.send(payloadOf(letter));
+		};
 	}
 
-	return { bureauMember, send };
+	return { bureauMember, open };
 }
 
 export type Delivery = ReturnType<typeof createDelivery>;

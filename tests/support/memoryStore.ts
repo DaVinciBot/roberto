@@ -24,7 +24,7 @@ export function deferred(): Held & { promise: Promise<void> } {
 export function task(id: string, fields: Partial<Task> = {}): Task {
 	return {
 		id,
-		url: `https://notion.invalid/${id}`,
+		url: `https://www.notion.so/${id}`,
 		title: `Titre ${id}`,
 		status: 'Pas commencée',
 		assigneeIds: [],

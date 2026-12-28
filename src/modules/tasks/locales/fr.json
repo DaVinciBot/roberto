@@ -264,7 +264,6 @@
 		"others_other": "et {{count}} autres : lance `/taches` pour tout voir.",
 		"stale": "Notion ne répond pas : ces données datent de {{time}}.",
 		"assigned": "On t'a confié une tâche.",
-		"assignedMention": "{{member}}, on t'a confié une tâche.",
 		"closedDms": "{{member}}, je n'arrive pas à t'écrire en message privé : tu ne reçois pas tes rappels. Autorise les messages privés venant de ce serveur, ou lance `/rappels moi destination:Salon du pôle`."
 	}
 }
