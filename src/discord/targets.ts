@@ -6,6 +6,7 @@ import type { InteractionContext } from './definitions.js';
 import type { Registered, Registry } from './registry.js';
 
 export interface Target {
+	readonly module: string;
 	/** `<module>/<nom>`, pour les journaux et les alertes. */
 	readonly source: string;
 	/** Ce que le journal de la fonction dit d'elle. */
@@ -30,6 +31,7 @@ function commandTarget<Definition extends Guarded & { name: string }>(
 	const { module, definition } = entry;
 	const { name, access, botPermissions } = definition;
 	return {
+		module,
 		source: `${module}/${name}`,
 		ids: { command: name },
 		access,
@@ -51,6 +53,7 @@ function componentTarget<Definition extends Guarded & { action: string }>(
 	}
 	const { definition } = entry;
 	return {
+		module: entry.module,
 		source: `${entry.module}/${definition.action}`,
 		ids: { action: definition.action },
 		access: definition.access,

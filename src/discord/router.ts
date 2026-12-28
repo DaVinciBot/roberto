@@ -1,7 +1,7 @@
 /*
  * Passage obligé de toute interaction. Contrôles, dans l'ordre : serveur,
- * existence, droits du membre, permissions du bot, puis exécution. Un contrôle
- * qui échoue arrête tout.
+ * existence, droits du membre, module démarré, permissions du bot, puis
+ * exécution. Un contrôle qui échoue arrête tout.
  */
 
 import type { AutocompleteInteraction, Interaction, RepliableInteraction } from 'discord.js';
@@ -31,6 +31,8 @@ interface RouterDeps {
 	i18n: I18n;
 	logger: Logger;
 	alerter: Alerter;
+	/** Faux tant que le module n'a pas démarré, et pour de bon s'il a échoué. */
+	isAvailable: (module: string) => boolean;
 }
 
 interface Router extends RouterDeps {
@@ -76,6 +78,9 @@ function refusal(
 	if (!allowed(router, interaction, target.access)) {
 		return t('core:error.notAllowed');
 	}
+	if (!router.isAvailable(target.module)) {
+		return t('core:error.unavailable');
+	}
 	const missing = missingPermissions(interaction, target.botPermissions);
 	if (missing.length === 0) {
 		return undefined;
@@ -119,7 +124,11 @@ async function suggest(router: Router, interaction: AutocompleteInteraction): Pr
 	let source = 'router';
 	try {
 		const entry = router.registry.slash.get(interaction.commandName);
-		if (entry?.definition.autocomplete && allowed(router, interaction, entry.definition.access)) {
+		if (
+			entry?.definition.autocomplete &&
+			allowed(router, interaction, entry.definition.access) &&
+			router.isAvailable(entry.module)
+		) {
 			const { name } = entry.definition;
 			source = `${entry.module}/${name}`;
 			const ctx = contextFor(router, interaction, { command: name });

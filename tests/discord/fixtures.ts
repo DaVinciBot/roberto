@@ -38,7 +38,14 @@ export const job: JobDefinition = {
 };
 
 export function moduleOf(parts: Partial<ModuleDefinition>): ModuleDefinition {
-	return { name: 'menage', commands: [], components: [], jobs: [], ...parts };
+	return {
+		name: 'menage',
+		locales: { fr: {} },
+		commands: [],
+		components: [],
+		jobs: [],
+		...parts
+	};
 }
 
 export function moduleWith(...names: PermissionName[]): ModuleDefinition {

@@ -5,7 +5,6 @@
 
 import { Events, Status, type Client, type Guild } from 'discord.js';
 import type { HealthServer } from './adapters/health.js';
-import type { Alerter } from './core/alerter.js';
 import type { Config } from './core/config.js';
 import { DataError, describeError, TransientError } from './core/errors.js';
 import type { I18n } from './core/i18n.js';
@@ -16,7 +15,8 @@ import type { ModuleDefinition } from './discord/definitions.js';
 import { createRouter } from './discord/router.js';
 import { checkStartup } from './discord/startupCheck.js';
 import { syncCommands } from './discord/sync.js';
-import { createPending, createReporter, type Pending, type Reporter } from './reporting.js';
+import { createModuleLifecycle } from './modules.js';
+import { createPending, type Pending, type Reporter } from './reporting.js';
 
 const READY_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -27,7 +27,8 @@ interface AppDeps {
 	modules: readonly ModuleDefinition[];
 	i18n: I18n;
 	logger: Logger;
-	alerter: Alerter;
+	/** Suit les alertes, les siennes et celles des modules, attendues avant de sortir. */
+	reporter: Reporter;
 	client: Client;
 	health: Pick<HealthServer, 'listen' | 'close'>;
 	now: () => Date;
@@ -39,8 +40,9 @@ interface State extends AppDeps {
 	scheduler: Scheduler;
 	/** Étape du démarrage, pour situer son échec. */
 	step: 'health' | 'discord' | 'guild';
-	/** Suit les alertes, attendues avant de sortir. */
-	reporter: Reporter;
+	lifecycle: ReturnType<typeof createModuleLifecycle>;
+	/** Le démarrage a échoué : plus aucune interaction, et le client reste fermé. */
+	abandoned: boolean;
 	/** Interactions en cours : elles répondent avant la fermeture du client. */
 	interactions: Pending;
 	listening?: Promise<void>;
@@ -110,10 +112,10 @@ function attachListeners(app: State): void {
 	const { discord } = app.config;
 	const route = createRouter(
 		{ guildId: discord.guildId, roles: { bureau: discord.bureauRoleId } },
-		{ ...app, alerter: app.reporter.alerter }
+		{ ...app, alerter: app.reporter.alerter, isAvailable: app.lifecycle.isAvailable }
 	);
 	app.client.on(Events.InteractionCreate, (interaction) => {
-		if (!stopping(app)) {
+		if (!stopping(app) && !app.abandoned) {
 			app.interactions.add(route(interaction));
 		}
 	});
@@ -129,10 +131,18 @@ function attachListeners(app: State): void {
 	});
 }
 
+/** Une connexion abandonnée peut encore aboutir : le client est alors refermé. */
+function closeIfAbandoned(app: State): void {
+	if (app.abandoned) {
+		void attempt(app, 'client', () => app.client.destroy());
+	}
+}
+
 /** Se connecte et attend que le client soit prêt, sauf si l'arrêt est demandé. */
 async function connect(app: State): Promise<void> {
 	const ready = new Promise<void>((resolve) => {
 		app.client.once(Events.ClientReady, () => {
+			closeIfAbandoned(app);
 			resolve();
 		});
 	});
@@ -142,7 +152,15 @@ async function connect(app: State): Promise<void> {
 			reject(new TransientError('client Discord pas prêt à temps', 'ReadyTimeout'));
 		}, READY_TIMEOUT_MS);
 	});
-	const connected = Promise.all([app.client.login(app.config.discord.token), ready]);
+	const login = app.client.login(app.config.discord.token);
+	// Son échec est traité par `connected`.
+	void login.then(
+		() => {
+			closeIfAbandoned(app);
+		},
+		() => undefined
+	);
+	const connected = Promise.all([login, ready]);
 	try {
 		await Promise.race([connected, limit, app.stopRequested]);
 	} finally {
@@ -193,7 +211,7 @@ async function startModules(app: State, guild: Guild): Promise<void> {
 			return;
 		}
 		try {
-			await module.start?.(guild);
+			await app.lifecycle.start(module, guild);
 		} catch (error) {
 			startupFailed(app, `module/${module.name}`, error);
 		}
@@ -229,6 +247,7 @@ async function boot(app: State): Promise<void> {
 async function holdBeforeRestart(app: State): Promise<void> {
 	// Un signal reçu pendant l'attente arrête un démarrage qui a échoué : sortie 1.
 	app.failed = true;
+	app.abandoned = true;
 	app.logger.error(
 		{ source: `startup/${app.step}`, delayMs: RESTART_DELAY_MS },
 		'démarrage impossible : nouvel essai après un redémarrage'
@@ -263,21 +282,19 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 	const stopRequested = new Promise<void>((resolve) => {
 		requestStop = resolve;
 	});
-	const reporter = createReporter(deps.alerter, deps.logger);
+	const lifecycle = createModuleLifecycle(deps.modules);
 	const app: State = {
 		...deps,
 		config,
-		scheduler: createScheduler(
-			deps.modules.flatMap((module) => module.jobs),
-			{
-				now: deps.now,
-				onError: (job, error) => {
-					reporter.report(`job/${job}`, error);
-				}
+		lifecycle,
+		scheduler: createScheduler(lifecycle.jobs, {
+			now: deps.now,
+			onError: (job, error) => {
+				deps.reporter.report(`job/${job}`, error);
 			}
-		),
+		}),
 		step: 'health',
-		reporter,
+		abandoned: false,
 		interactions: createPending(),
 		stopRequested,
 		requestStop,
@@ -288,7 +305,7 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 		start: () => start(app),
 		stop: () => shutdown(app, false),
 		crash: (source, error) => {
-			reporter.report(source, error);
+			deps.reporter.report(source, error);
 			return shutdown(app, true);
 		}
 	};

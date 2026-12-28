@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAuditLog } from '../src/adapters/supabase/audit.js';
+import type { RobertoClient } from '../src/adapters/supabase/client.js';
 import { command } from './discord/fixtures.js';
 import { job, module, never, settle, setup } from './support/app.js';
 import { fakeInteraction } from './support/discord.js';
@@ -272,6 +274,31 @@ describe("alertes et interactions à l'arrêt", () => {
 		await vi.advanceTimersByTimeAsync(1);
 
 		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+	});
+
+	it.each(['un module', "l'audit"])("attend l'alerte émise par %s", async (from) => {
+		const context = setup();
+		const { app, alert, exit, reporter, logger } = context;
+		const send = heldAlerts(alert);
+		if (from === 'un module') {
+			void reporter.alerter.alert({ source: 'a', error: new Error(), reference: 'r' });
+		} else {
+			const failing = { from: () => ({ insert: () => Promise.reject(new Error()) }) };
+			const audit = createAuditLog(failing as unknown as RobertoClient, {
+				alerter: reporter.alerter,
+				logger
+			});
+			void audit.record({ actorId: '4000', action: 'essai', result: 'success' });
+		}
+		await settle();
+
+		const stopped = app.stop();
+		await settle();
+		expect(exit).not.toHaveBeenCalled();
+		send[0]?.();
+		await stopped;
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
 	});
 
 	it('laisse finir une interaction en cours avant de fermer le client', async () => {

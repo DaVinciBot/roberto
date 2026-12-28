@@ -69,7 +69,7 @@ export default defineConfig(
 				{ type: 'modules', pattern: 'src/modules/*', capture: ['module'] }
 			],
 			'boundaries/files': [
-				{ category: 'root', pattern: 'src/{app,environment,main,reporting,wiring}.ts' }
+				{ category: 'root', pattern: 'src/{app,environment,main,modules,reporting,wiring}.ts' }
 			]
 		},
 		rules: {
@@ -91,7 +91,12 @@ export default defineConfig(
 						},
 						{
 							from: { element: { type: 'modules' } },
-							allow: { to: { element: { types: ['core', 'discord', 'adapters'] } } }
+							allow: { to: { element: { types: ['core', 'discord'] } } }
+						},
+						// D'un adaptateur, un module ne connaît que les types.
+						{
+							from: { element: { type: 'modules' } },
+							allow: { to: { element: { type: 'adapters' } }, dependency: { kind: 'type' } }
 						},
 						{
 							from: { file: { categories: 'root' } },

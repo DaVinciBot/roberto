@@ -1,27 +1,10 @@
 import type { Alerter } from '../../core/alerter.js';
+import type { AuditEntry, AuditLog } from '../../core/audit.js';
 import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
 import { newReference } from '../../core/reference.js';
 import type { RobertoClient } from './client.js';
 import { assertInserted } from './errors.js';
-
-export interface AuditEntry {
-	actorId: string;
-	action: string;
-	target?: string;
-	result: 'success' | 'failure';
-	/** Noms de champs et identifiants seulement : jamais de valeur, de titre ni de nom. */
-	details?: Record<string, string | string[]>;
-}
-
-export interface AuditLog {
-	/**
-	 * Ne rejette jamais : un échec d'écriture alerte mais ne bloque pas l'action.
-	 * Peut prendre environ 10 s en panne totale : l'appelant doit avoir répondu à
-	 * l'interaction, ou l'avoir différée, avant.
-	 */
-	record(entry: AuditEntry): Promise<void>;
-}
 
 export function createAuditLog(
 	client: RobertoClient,

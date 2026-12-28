@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAuditLog, type AuditEntry } from '../../src/adapters/supabase/audit.js';
+import { createAuditLog } from '../../src/adapters/supabase/audit.js';
 import { createSupabase } from '../../src/adapters/supabase/client.js';
 import type { Alerter } from '../../src/core/alerter.js';
+import type { AuditEntry } from '../../src/core/audit.js';
 import { describeError } from '../../src/core/errors.js';
 import { answering, captureLogger, recordingFetch, SUPABASE, type Answer } from './support.js';
 

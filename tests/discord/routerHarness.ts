@@ -40,12 +40,19 @@ export function spiedModule() {
 }
 
 export function routerFor(...modules: ModuleDefinition[]) {
+	return routerWith(() => true, ...modules);
+}
+
+export function routerWith(
+	isAvailable: (module: string) => boolean,
+	...modules: ModuleDefinition[]
+) {
 	const lines: string[] = [];
 	const logger = createLogger('debug', { write: (line: string) => void lines.push(line) });
 	const alert = vi.fn<Alerter['alert']>(() => Promise.resolve());
 	const route = createRouter(
 		{ guildId: GUILD_ID, roles: { bureau: BUREAU_ROLE_ID } },
-		{ modules, i18n, logger, alerter: { alert } }
+		{ modules, i18n, logger, alerter: { alert }, isAvailable }
 	);
 	return { route, alert, logOutput: () => lines.join('') };
 }

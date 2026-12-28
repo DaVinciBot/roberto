@@ -2,8 +2,18 @@ import { Status } from 'discord.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isConnected } from '../src/app.js';
 import { ConfigError } from '../src/core/errors.js';
+import { createI18n } from '../src/core/i18n.js';
+import { command, component } from './discord/fixtures.js';
 import { job, module, never, settle, setup } from './support/app.js';
-import { fakeAppGuild, fakeClient, fakeInteraction, GUILD_ID } from './support/discord.js';
+import {
+	fakeAppGuild,
+	fakeClient,
+	fakeInteraction,
+	GUILD_ID,
+	type FakeInteractionOptions
+} from './support/discord.js';
+
+const i18n = createI18n({});
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -315,6 +325,151 @@ describe('démarrage dégradé', () => {
 		expect(alert.mock.calls[0]?.[0].source).toBe('job/purge');
 		expect(entries()).toContainEqual(expect.objectContaining({ source: 'job/purge', reference }));
 		await app.stop();
+	});
+});
+
+describe('connexion abandonnée', () => {
+	const inert = () => {
+		const execute = vi.fn(() => Promise.resolve());
+		const clearModule = module('menage', { commands: [{ ...command, kind: 'slash', execute }] });
+		return { execute, clearModule };
+	};
+
+	async function expectNothingRuns(context: ReturnType<typeof setup>, execute: () => unknown) {
+		const fake = fakeInteraction({ commandName: 'clear' });
+		context.discord.events.emit('interactionCreate', fake.interaction);
+		await settle();
+
+		expect(execute).not.toHaveBeenCalled();
+		expect(fake.sent).toEqual([]);
+		expect(isConnected(context.discord.client)).toBe(false);
+	}
+
+	it("n'exécute rien si le client est prêt après le délai, et le referme", async () => {
+		const { execute, clearModule } = inert();
+		const context = setup([clearModule]);
+		context.discord.login.mockImplementation((token) => Promise.resolve(token));
+		const started = context.app.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(context.discord.destroy).toHaveBeenCalledOnce();
+
+		context.discord.becomeReady();
+
+		await expectNothingRuns(context, execute);
+		expect(context.discord.destroy).toHaveBeenCalledTimes(2);
+		await context.app.stop();
+		await started;
+	});
+
+	it('referme le client quand la connexion aboutit après sa fermeture', async () => {
+		const { execute, clearModule } = inert();
+		const context = setup([clearModule]);
+		let succeed: () => void = () => undefined;
+		context.discord.login.mockImplementation(
+			(token) =>
+				new Promise<string>((resolve) => {
+					succeed = () => {
+						resolve(token);
+					};
+				})
+		);
+		const started = context.app.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(context.discord.destroy).toHaveBeenCalledOnce();
+
+		succeed();
+		await settle();
+
+		expect(context.discord.destroy).toHaveBeenCalledTimes(2);
+		await expectNothingRuns(context, execute);
+		await context.app.stop();
+		await started;
+	});
+});
+
+describe('modules isolés', () => {
+	const unavailable = i18n.public('core:error.unavailable');
+
+	/** Un module avec une commande, un bouton et une tâche, dont le test choisit le `start`. */
+	function featured(name: string, start: () => Promise<void>) {
+		const execute = vi.fn(() => Promise.resolve());
+		const press = vi.fn(() => Promise.resolve());
+		const run = vi.fn(() => Promise.resolve());
+		const definition = module(name, {
+			start,
+			commands: [{ ...command, kind: 'slash', name, execute }],
+			components: [{ ...component, kind: 'button', execute: press }],
+			jobs: [job(`${name}-job`, { run })]
+		});
+		return { definition, execute, press, run };
+	}
+
+	async function send(context: ReturnType<typeof setup>, options: FakeInteractionOptions) {
+		const fake = fakeInteraction(options);
+		context.discord.events.emit('interactionCreate', fake.interaction);
+		await settle();
+		return fake.sent.map((message) => message.content);
+	}
+
+	it.each([
+		['échoue', () => Promise.reject(new Error())],
+		['dépasse 30 secondes', never]
+	])('arrête le seul module dont le démarrage %s', async (_case, start) => {
+		const broken = featured('a', start);
+		const sound = featured('b', () => Promise.resolve());
+		const context = setup([broken.definition, sound.definition]);
+
+		const started = context.app.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+		await started;
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(context.sources()).toEqual(['module/a']);
+		expect(broken.run).not.toHaveBeenCalled();
+		expect(sound.run).toHaveBeenCalled();
+		expect(await send(context, { commandName: 'a' })).toEqual([unavailable]);
+		expect(await send(context, { kind: 'button', customId: 'a:confirm:' })).toEqual([unavailable]);
+		expect(await send(context, { commandName: 'b' })).toEqual([]);
+		expect(await send(context, { kind: 'button', customId: 'b:confirm:' })).toEqual([]);
+		expect(broken.execute).not.toHaveBeenCalled();
+		expect(broken.press).not.toHaveBeenCalled();
+		expect(sound.execute).toHaveBeenCalledOnce();
+		expect(sound.press).toHaveBeenCalledOnce();
+		await context.app.stop();
+	});
+
+	it('laisse arrêté un module qui réussit après le délai', async () => {
+		let finish: () => void = () => undefined;
+		const late = featured('a', () => new Promise<void>((resolve) => (finish = resolve)));
+		const context = setup([late.definition]);
+		const started = context.app.start();
+		await vi.advanceTimersByTimeAsync(30_000);
+		await started;
+
+		finish();
+		await vi.advanceTimersByTimeAsync(5000);
+
+		expect(await send(context, { commandName: 'a' })).toEqual([unavailable]);
+		expect(late.run).not.toHaveBeenCalled();
+		expect(context.sources()).toEqual(['module/a']);
+		await context.app.stop();
+	});
+
+	it("répond indisponible tant que le démarrage du module n'est pas fini", async () => {
+		let finish: () => void = () => undefined;
+		const slow = featured('a', () => new Promise<void>((resolve) => (finish = resolve)));
+		const context = setup([slow.definition]);
+		const started = context.app.start();
+		await settle();
+
+		expect(await send(context, { commandName: 'a' })).toEqual([unavailable]);
+		finish();
+		await started;
+
+		expect(await send(context, { commandName: 'a' })).toEqual([]);
+		expect(slow.execute).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(1);
+		await context.app.stop();
 	});
 });
 
