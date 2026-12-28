@@ -126,16 +126,104 @@ describe('tableaux', () => {
 		expect(text('5001002')).toContain('Encore');
 	});
 
-	it("supprime la republication que la base n'enregistre pas, puis recommence", async () => {
-		const { rename, channel, repository, text } = await setup();
+	/** Avance l'horloge minute par minute, et dit à quelles minutes `calls` a grandi. */
+	async function minutes(
+		{ clock, job }: Awaited<ReturnType<typeof setup>>,
+		count: number,
+		calls: () => number
+	): Promise<number[]> {
+		const at: number[] = [];
+		for (let minute = 1; minute <= count; minute += 1) {
+			const before = calls();
+			clock.now = new Date(clock.now.getTime() + 60_000);
+			await job('tableaux');
+			if (calls() > before) {
+				at.push(minute);
+			}
+		}
+		return at;
+	}
+
+	it("n'envoie pas à chaque minute quand la base refuse la republication", async () => {
+		const harness = await setup();
+		const { rename, channel, repository, job, text } = harness;
+		await job('tableaux');
 		channel.messages.clear();
-		vi.spyOn(repository.boards, 'save').mockRejectedValueOnce(new TransientError('panne'));
+		const save = vi.spyOn(repository.boards, 'save');
+		save.mockRejectedValue(new TransientError('panne'));
+		channel.send.mockClear();
 
 		await rename('a', 'Rappeler');
-		expect(channel.messages.size).toBe(0);
+		const sent = await minutes(harness, 30, () => channel.send.mock.calls.length);
 		await rename('a', 'Encore');
 
-		expect(text('5001003')).toContain('Encore');
+		expect(sent).toEqual([15, 30]);
+		expect(channel.send).toHaveBeenCalledTimes(3);
+		expect(channel.messages.size).toBe(0);
+		save.mockRestore();
+		await minutes(harness, 15, () => channel.send.mock.calls.length);
+		expect(text('5001005')).toContain('Encore');
+	});
+
+	it('espace de plus en plus les essais, et repart de zéro après un succès', async () => {
+		const harness = await setup();
+		const { rename, channel, job } = harness;
+		await job('tableaux');
+		const edits = () => channel.edit.mock.calls.length;
+		for (let index = 0; index < 7; index += 1) {
+			channel.fail(0);
+		}
+
+		await rename('a', 'Un');
+		const first = await minutes(harness, 60, edits);
+		const then = await minutes(harness, 20, edits);
+		channel.fail(0);
+		await rename('a', 'Deux');
+		const again = await minutes(harness, 5, edits);
+
+		expect(first).toEqual([1, 3, 7, 15, 30, 45, 60]);
+		expect(then).toEqual([]);
+		expect(again).toEqual([1]);
+	});
+
+	it.each(['installer', 'retirer'])(
+		"supprime plus tard l'ancien message quand la base ne se relit pas non plus (%s)",
+		async (subcommand) => {
+			const { run, add, repository, channel, job, clock } = await setup();
+			await job('tableaux');
+			const { boards } = repository;
+			const save = boards.save.bind(boards);
+			const drop = boards.remove.bind(boards);
+			const down = () => Promise.reject(new TransientError('panne'));
+			vi.spyOn(boards, 'save').mockImplementationOnce((board) => save(board).then(down));
+			vi.spyOn(boards, 'remove').mockImplementationOnce((poleId) => drop(poleId).then(down));
+			const list = vi
+				.spyOn(boards, 'list')
+				.mockImplementationOnce(down)
+				.mockImplementationOnce(down);
+			await run(subcommand, { channel: add('5003') });
+			expect(channel.messages.size).toBe(1);
+
+			for (let minute = 0; minute < 2; minute += 1) {
+				clock.now = new Date(clock.now.getTime() + 60_000);
+				await job('tableaux');
+			}
+
+			expect(channel.messages.size).toBe(0);
+			expect(list).toHaveBeenCalledTimes(3);
+		}
+	);
+
+	it('retrouve Notion avec une tâche changée en une seule modification', async () => {
+		const { rename, store, sync, channel } = await setup();
+		store.fail('listChangedSince', new TransientError('panne'));
+		await sync();
+		channel.edit.mockClear();
+
+		await rename('a', 'Rappeler');
+
+		expect(channel.edit).toHaveBeenCalledOnce();
+		expect(channel.edit.mock.calls[0]?.[1].embeds[0]?.toJSON().footer).toBeUndefined();
 	});
 
 	it("retire le tableau d'un salon supprimé, sans audit", async () => {

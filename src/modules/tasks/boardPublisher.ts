@@ -27,6 +27,10 @@ export interface LiveBoard {
 	alerted?: boolean;
 	/** Après un échec : l'instant à partir duquel réessayer. */
 	retryAt?: number | undefined;
+	/** Les échecs depuis la dernière réussite : ils espacent les essais. */
+	failures?: number | undefined;
+	/** Avant cet instant, rien n'est publié, même après un changement. */
+	holdUntil?: number | undefined;
 	/** Publier même un contenu inchangé : le message a pu être supprimé à la main. */
 	force?: boolean;
 }
@@ -38,8 +42,15 @@ export interface PublisherDeps {
 	readonly now: () => Date;
 }
 
-/** Sans accès, seul un réglage sur le serveur répare : les essais sont espacés. */
-const DENIED_DELAY_MS = 900_000;
+/**
+ * L'attente la plus longue. Sans accès, seul un réglage sur le serveur répare. Une
+ * republication non enregistrée est supprimée : la refaire signale le salon à chaque fois.
+ */
+const LONG_DELAY_MS = 900_000;
+
+/** La minute suivante, puis 2, 4 et 8 minutes, puis l'attente la plus longue. */
+const backoff = (failures: number): number =>
+	failures > 1 ? Math.min(2 ** (failures - 1) * 60_000, LONG_DELAY_MS) : 0;
 
 export const fingerprint = ({ embeds }: MessagePayload): string => JSON.stringify(embeds);
 
@@ -117,7 +128,9 @@ export function createSender({ repository, logger }: PublisherDeps) {
 	return async (
 		poleId: string,
 		channel: GuildTextBasedChannel,
-		payload: MessagePayload
+		payload: MessagePayload,
+		/** Appelé quand le message envoyé n'a pas pu être enregistré. */
+		unsaved?: () => void
 	): Promise<SentBoard> => {
 		const { id, reused } = await post(poleId, channel, payload);
 		const board = { poleId, channelId: channel.id, messageId: id };
@@ -125,6 +138,7 @@ export function createSender({ repository, logger }: PublisherDeps) {
 			await repository.save(board);
 		} catch (error) {
 			await deleteQuietly(logger, channel, id);
+			unsaved?.();
 			throw error;
 		}
 		return { board, fresh: !reused || (await rewrite(channel, id, payload)) };
@@ -139,7 +153,8 @@ async function push(
 	channel: GuildTextBasedChannel,
 	poleId: string,
 	board: LiveBoard,
-	payload: MessagePayload
+	payload: MessagePayload,
+	unsaved: () => void
 ): Promise<boolean> {
 	try {
 		await channel.messages.edit(board.messageId, payload);
@@ -148,16 +163,16 @@ async function push(
 		if (codeOf(error) !== RESTJSONErrorCodes.UnknownMessage) {
 			throw error;
 		}
-		const sent = await send(poleId, channel, payload);
+		const sent = await send(poleId, channel, payload, unsaved);
 		board.messageId = sent.board.messageId;
 		return sent.fresh;
 	}
 }
 
-export function createPublisher(
+/** Ce qu'un échec change au tableau : le retrait, ou la date du prochain essai. */
+function createFailures(
 	{ repository, alerter, logger, now }: PublisherDeps,
-	boards: Map<string, LiveBoard>,
-	send: Sender
+	boards: Map<string, LiveBoard>
 ) {
 	/** Sans audit : personne n'a agi. */
 	async function drop(poleId: string, channelId: string): Promise<void> {
@@ -173,7 +188,9 @@ export function createPublisher(
 		const denied =
 			code === RESTJSONErrorCodes.MissingAccess || code === RESTJSONErrorCodes.MissingPermissions;
 		// Noté avant tout : le retrait d'un salon disparu peut lui aussi échouer.
-		board.retryAt = now().getTime() + (denied ? DENIED_DELAY_MS : 0);
+		board.failures = (board.failures ?? 0) + 1;
+		const wait = denied ? LONG_DELAY_MS : backoff(board.failures);
+		board.retryAt = Math.max(now().getTime() + wait, board.holdUntil ?? 0);
 		if (code === RESTJSONErrorCodes.UnknownChannel) {
 			await drop(poleId, board.channelId);
 			return;
@@ -186,6 +203,13 @@ export function createPublisher(
 		}
 	}
 
+	return { drop, failed };
+}
+
+export function createPublisher(deps: PublisherDeps, boards: Map<string, LiveBoard>, send: Sender) {
+	const { logger, now } = deps;
+	const { drop, failed } = createFailures(deps, boards);
+
 	/** `render` rend rien quand le pôle n'est pas connu : le message reste tel quel. */
 	async function publish(
 		guild: Guild,
@@ -193,7 +217,7 @@ export function createPublisher(
 		render: () => MessagePayload | undefined
 	): Promise<void> {
 		const board = boards.get(poleId);
-		if (!board) {
+		if (!board || (board.holdUntil ?? 0) > now().getTime()) {
 			return;
 		}
 		try {
@@ -208,10 +232,14 @@ export function createPublisher(
 				return;
 			}
 			board.force = false;
-			const fresh = await push(send, channel, poleId, board, payload);
+			const fresh = await push(send, channel, poleId, board, payload, () => {
+				board.holdUntil = now().getTime() + LONG_DELAY_MS;
+			});
 			board.published = fresh ? fingerprint(payload) : undefined;
 			board.retryAt = fresh ? undefined : now().getTime();
 			board.alerted = false;
+			board.failures = undefined;
+			board.holdUntil = undefined;
 		} catch (error) {
 			await failed(poleId, board, error).catch((failure: unknown) => {
 				const context = { poleId, err: describeError(failure) };

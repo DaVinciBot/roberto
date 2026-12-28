@@ -68,6 +68,8 @@ export type BoardsDeps = PublisherDeps & {
 interface State {
 	/** Par pôle. */
 	readonly boards: Map<string, LiveBoard>;
+	/** Les pôles à relire : après un échec, la base n'a pas répondu non plus. */
+	readonly unread: Set<string>;
 	guild?: Guild;
 }
 
@@ -180,6 +182,7 @@ async function load({ repository }: BoardsDeps, state: State): Promise<void> {
 async function reload(deps: BoardsDeps, state: State, poleId: string): Promise<void> {
 	const saved = (await deps.repository.list()).find((board) => board.poleId === poleId);
 	const previous = state.boards.get(poleId);
+	state.unread.delete(poleId);
 	if (saved?.messageId === previous?.messageId) {
 		return;
 	}
@@ -230,7 +233,7 @@ function createInTurn({ deps, state }: { deps: BoardsDeps; state: State }, lock:
 				try {
 					return await run();
 				} catch (error) {
-					await reload(deps, state, poleId).catch(() => undefined);
+					await reload(deps, state, poleId).catch(() => void state.unread.add(poleId));
 					throw error;
 				}
 			})
@@ -301,8 +304,28 @@ function createAdministration(
 	};
 }
 
+/** D'abord les pôles à relire, puis les tableaux en échec dont le délai est passé. */
+function createRetry(
+	{ deps, state }: { deps: BoardsDeps; state: State },
+	lock: Lock,
+	refresh: (poleIds: Iterable<string>) => Promise<void>
+) {
+	return async (now: Date): Promise<void> => {
+		await Promise.all(
+			[...state.unread].map((poleId) =>
+				// La base ne répond toujours pas : le pôle reste à relire.
+				lock(poleId, () => reload(deps, state, poleId)).catch(() => undefined)
+			)
+		);
+		const due = [...state.boards].filter(
+			([, { retryAt }]) => retryAt !== undefined && retryAt <= now.getTime()
+		);
+		await refresh(due.map(([poleId]) => poleId));
+	};
+}
+
 export function createBoards(deps: BoardsDeps): Boards {
-	const state: State = { boards: new Map() };
+	const state: State = { boards: new Map(), unread: new Set() };
 	const lock = createLocks();
 	const send = createSender(deps);
 	const refresh = createRefresh(deps, state, lock, send);
@@ -324,12 +347,7 @@ export function createBoards(deps: BoardsDeps): Boards {
 		},
 		refresh,
 		refreshAll,
-		retry: (now) =>
-			refresh(
-				[...state.boards]
-					.filter(([, { retryAt }]) => retryAt !== undefined && retryAt <= now.getTime())
-					.map(([poleId]) => poleId)
-			),
+		retry: createRetry({ deps, state }, lock, refresh),
 		poleOfChannel: (channelId) => poleOf(state, channelId),
 		channelOfPole: (poleId) => state.boards.get(poleId)?.channelId
 	};

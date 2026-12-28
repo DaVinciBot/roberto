@@ -158,14 +158,17 @@ function createOutage(logger: CacheDeps['logger'], snapshot: Snapshot) {
 	};
 }
 
-/** `stale` tel qu'on le voit du dehors : un aller-retour au cours d'un passage ne se voit pas. */
+/**
+ * `stale` tel qu'on le voit du dehors : un aller-retour au cours d'un passage ne se voit
+ * pas. Le retour de Notion, lui, s'annonce aussitôt, avant les changements qu'il apporte.
+ */
 function createStaleness(logger: CacheDeps['logger'], snapshot: Snapshot) {
 	const listeners = createListeners<[]>(logger, "tâches : abonné à l'état des lectures en échec");
 	let announced = snapshot.stale;
 	let passes = 0;
 
 	function announce(): void {
-		if (passes === 0 && snapshot.stale !== announced) {
+		if (snapshot.stale !== announced && (passes === 0 || !snapshot.stale)) {
 			announced = snapshot.stale;
 			listeners.emit();
 		}
@@ -214,8 +217,9 @@ function createReads(context: ReadContext, announce: () => void) {
 			snapshot.updatedAt = startedAt;
 		}
 		succeeded(full);
-		entries.notify(changed);
+		// L'état d'abord : les abonnés aux changements liraient sinon l'ancien.
 		announce();
+		entries.notify(changed);
 	}
 
 	function inTurn(run: () => Promise<void>): Promise<void> {
