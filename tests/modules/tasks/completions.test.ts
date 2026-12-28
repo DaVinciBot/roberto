@@ -85,14 +85,32 @@ describe('tâches terminées', () => {
 		await expect(h.completions.dueBefore('2027-01-01')).resolves.toEqual(['a', 'b']);
 	});
 
-	it("garde dans leur ordre les écritures d'une tâche refusée", async () => {
+	it('ne garde par tâche que ce qui reste à écrire', async () => {
 		const h = await loaded(task('a'));
-		h.completions.seen.mockRejectedValueOnce(new DataError('refus'));
-		h.completions.forget.mockRejectedValue(new DataError('refus'));
+		const { seen, forget } = h.completions;
+		forget.mockRejectedValue(down());
+		seen.mockRejectedValue(down());
+		for (let turn = 0; turn < 5; turn += 1) {
+			h.cache.put(task('a', { status: 'Terminée' }));
+			await settle();
+			h.cache.put(task('a'));
+			await settle();
+		}
+		forget.mockReset().mockResolvedValue(undefined);
+		seen.mockReset().mockResolvedValue(undefined);
+		await h.cache.refresh(h.wait(1));
+		await settle();
+		expect(forget).toHaveBeenCalledExactlyOnceWith('a');
+		expect(seen).not.toHaveBeenCalled();
+	});
+
+	it("n'écrit rien d'une fin annulée avant son envoi", async () => {
+		const h = await loaded(task('a'));
 		h.cache.put(task('a', { status: 'Terminée' }));
 		h.cache.put(task('a'));
 		await settle();
-		expect(h.completions.forget).toHaveBeenCalledTimes(0);
+		expect(h.completions.seen).not.toHaveBeenCalled();
+		expect(h.completions.forget).toHaveBeenCalledExactlyOnceWith('a');
 	});
 
 	it('attend la fin de seen avant forget', async () => {

@@ -16,51 +16,62 @@ export interface CompletionDeps {
 	readonly logger: Logger;
 }
 
-/** Avec un jour : la tâche est vue finie ; sans : elle est oubliée. */
-interface Write {
-	readonly taskId: string;
+/** Ce qui reste à écrire pour une tâche : l'oubli d'abord, puis le jour vu finie. */
+interface Need {
+	readonly forget: boolean;
 	readonly day?: Day;
 }
 
 /** `dueBefore` avec un jour aussi lointain liste toutes les fins notées. */
 const EVERY_DAY: Day = '9999-12-31';
 
-/** Les écritures à faire, envoyées dans leur ordre. */
+/** Une seule demande par tâche : la file ne grandit pas pendant une panne. */
 function createPending(
 	completions: CompletionDeps['completions'],
 	report: (error: unknown) => void
 ) {
-	const pending: Write[] = [];
+	// Une demande n'est jamais modifiée, seulement remplacée : on sait si elle a changé.
+	const pending = new Map<string, Need>();
 
-	const send = ({ taskId, day }: Write): Promise<void> =>
-		day === undefined ? completions.forget(taskId) : completions.seen(taskId, day);
+	async function send(taskId: string, { forget, day }: Need): Promise<void> {
+		if (forget) {
+			await completions.forget(taskId);
+		}
+		if (day !== undefined) {
+			await completions.seen(taskId, day);
+		}
+	}
 
 	/** Faux quand la base est injoignable : inutile de continuer. */
 	async function sendPending(): Promise<boolean> {
-		const refused = new Set<string>();
-		let index = 0;
-		for (let write = pending[0]; write; write = pending[index]) {
-			// Après un refus, les écritures suivantes de la même tâche attendent leur tour.
-			if (refused.has(write.taskId)) {
-				index += 1;
-				continue;
-			}
+		for (const [taskId, need] of pending) {
 			try {
-				await send(write);
-				pending.splice(index, 1);
+				await send(taskId, need);
+				if (pending.get(taskId) === need) {
+					pending.delete(taskId);
+				}
 			} catch (error) {
 				report(error);
 				if (error instanceof TransientError) {
 					return false;
 				}
-				refused.add(write.taskId);
-				index += 1;
 			}
 		}
 		return true;
 	}
 
-	return { pending, sendPending };
+	/** Avec un jour, la tâche est vue finie ; sans, elle est oubliée. Le premier jour reste. */
+	const add = (taskId: string, day?: Day): void => {
+		const need = pending.get(taskId);
+		pending.set(
+			taskId,
+			day === undefined
+				? { forget: true }
+				: { forget: need?.forget ?? false, day: need?.day ?? day }
+		);
+	};
+
+	return { pending, sendPending, add };
 }
 
 export function createCompletionLog({ completions, now, logger }: CompletionDeps) {
@@ -77,7 +88,7 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 		}
 	}
 
-	const { pending, sendPending } = createPending(completions, report);
+	const { pending, sendPending, add } = createPending(completions, report);
 
 	/**
 	 * Oublie les fins notées des tâches qui ne sont plus finies. L'état est lu après la
@@ -94,7 +105,9 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 		stillDone = undefined;
 		const gone = noted.filter((taskId) => !isDone(taskId));
 		if (gone.length > 0) {
-			pending.push(...gone.map((taskId) => ({ taskId })));
+			gone.forEach((taskId) => {
+				add(taskId);
+			});
 			flush();
 		}
 	}
@@ -104,7 +117,7 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 			await reconcileNow(stillDone);
 		}
 		// Une panne est annoncée une fois, jusqu'à ce que tout soit parti.
-		failing &&= pending.length > 0 || stillDone !== undefined;
+		failing &&= pending.size > 0 || stillDone !== undefined;
 	}
 
 	function flush(): void {
@@ -127,7 +140,7 @@ export function createCompletionLog({ completions, now, logger }: CompletionDeps
 		track(taskId: string, before: Status | undefined, after: Status | undefined): void {
 			const done = after === 'Terminée';
 			if ((before === 'Terminée') !== done) {
-				pending.push(done ? { taskId, day: dayOf(now()) } : { taskId });
+				add(taskId, done ? dayOf(now()) : undefined);
 				flush();
 			}
 		}

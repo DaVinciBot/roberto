@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TransientError } from '../../../src/core/errors.js';
 import type { Task } from '../../../src/modules/tasks/domain/task.js';
 import { TaskGoneError } from '../../../src/modules/tasks/service.js';
-import { settle, task } from '../../support/memoryStore.js';
+import { deferred, settle, task } from '../../support/memoryStore.js';
 import { createTasksHarness } from '../../support/tasksHarness.js';
 
 async function loaded(...initial: Task[]) {
@@ -127,6 +127,7 @@ describe('modifier', () => {
 		h.store.edit('a', { title: 'Dans Notion' });
 		await h.service.update('42', 'a', { title: 'Dans Notion' });
 		expect(h.store.count('update')).toBe(0);
+		await h.cache.refresh(h.wait(1));
 		expect(h.cache.get('a')?.title).toBe('Dans Notion');
 	});
 
@@ -210,5 +211,88 @@ describe('changer le statut', () => {
 		const archived = await h.service.changeStatus('42', 'a', 'Archivée');
 		expect(archived.status).toBe('Archivée');
 		expect(h.cache.get('a')).toBeUndefined();
+	});
+});
+
+describe('actions sur une même tâche', () => {
+	const start = task('a', { title: 'Avant', assigneeIds: ['m'] });
+
+	it("une action sans effet ne remet pas l'état d'avant une écriture", async () => {
+		const h = await loaded(start);
+		const held = h.store.hold('get');
+		const noop = h.service.changeStatus('1', 'a', 'Pas commencée');
+		const done = h.service.changeStatus('2', 'a', 'Terminée');
+		await settle();
+		held.release();
+		await Promise.all([noop, done]);
+		await h.cache.refresh(h.wait(1));
+		await settle();
+		expect(h.cache.get('a')?.status).toBe('Terminée');
+		expect(h.completions.seen).toHaveBeenCalledTimes(1);
+		expect(h.completions.forget).not.toHaveBeenCalled();
+	});
+
+	it('deux écritures ne sont pas appliquées dans le désordre', async () => {
+		const h = await loaded(start);
+		const held = h.store.hold('update');
+		const title = h.service.update('1', 'a', { title: 'Après' });
+		const done = h.service.changeStatus('2', 'a', 'Terminée');
+		await settle();
+		held.release();
+		await Promise.all([title, done]);
+		await settle();
+		expect(h.cache.get('a')).toMatchObject({ title: 'Après', status: 'Terminée' });
+		expect(h.completions.forget).not.toHaveBeenCalled();
+	});
+
+	it("un double clic n'assigne, ne prévient et n'audite qu'une fois", async () => {
+		const h = await loaded(start);
+		const twice = () => h.service.update('1', 'a', { assigneeIds: ['m', 'n'] });
+		await Promise.all([twice(), twice()]);
+		expect(h.store.count('update')).toBe(1);
+		expect(h.assigned).toHaveBeenCalledTimes(1);
+		expect(h.entries).toHaveLength(1);
+	});
+
+	it('une action sans effet ne remet pas un état plus ancien que la relecture', async () => {
+		const h = await loaded(start);
+		const held = h.store.hold('get');
+		const noop = h.service.changeStatus('1', 'a', 'Pas commencée');
+		await settle();
+		h.store.edit('a', { title: 'Dans Notion' });
+		await h.cache.refresh(h.wait(1));
+		held.release();
+		await noop;
+		expect(h.cache.get('a')?.title).toBe('Dans Notion');
+	});
+
+	it("un échec ne bloque pas l'action suivante", async () => {
+		const h = await loaded(start);
+		h.store.fail('update', down());
+		const failed = h.service.update('1', 'a', { title: 'Perdu' });
+		const next = h.service.update('2', 'a', { title: 'Après' });
+		await expect(failed).rejects.toThrow(TransientError);
+		await expect(next).resolves.toMatchObject({ title: 'Après' });
+	});
+
+	it('les tâches différentes restent en parallèle', async () => {
+		const h = await loaded(start, task('b'));
+		const held = h.store.hold('get');
+		const first = h.service.changeStatus('1', 'a', 'En cours');
+		await h.service.changeStatus('2', 'b', 'En cours');
+		expect(h.cache.get('b')?.status).toBe('En cours');
+		held.release();
+		await first;
+	});
+
+	it("l'attente de l'audit ne retient pas l'action suivante", async () => {
+		const h = await loaded(start);
+		const audit = deferred();
+		const record = vi.spyOn(h.audit, 'record').mockImplementationOnce(() => audit.promise);
+		const first = h.service.changeStatus('1', 'a', 'En cours');
+		await h.service.changeStatus('2', 'a', 'En attente');
+		expect(record).toHaveBeenCalledTimes(2);
+		audit.release();
+		await first;
 	});
 });

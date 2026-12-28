@@ -244,3 +244,33 @@ describe('changements', () => {
 		expect(JSON.stringify(h.warn.mock.calls)).not.toContain('confidentiel');
 	});
 });
+
+describe('heure des données et ordre des identifiants', () => {
+	it('date une relecture mise en file de son départ réel', async () => {
+		const h = await loaded();
+		const held = h.store.hold('listChangedSince');
+		const first = h.cache.refresh(h.wait(1));
+		const load = h.cache.load();
+		const queued = h.cache.refresh(h.clock.now);
+		await settle();
+		const later = h.wait(5);
+		held.release();
+		await Promise.all([first, load, queued]);
+		expect(h.cache.updatedAt).toEqual(later);
+	});
+
+	it("ne fait jamais reculer l'heure des données", async () => {
+		const h = await loaded();
+		const before = h.cache.updatedAt;
+		await h.cache.refresh(h.wait(-10));
+		expect(h.cache.updatedAt).toEqual(before);
+	});
+
+	it('garde le nouvel ordre des pôles sans rien signaler', async () => {
+		const h = await loaded(task('a', { poleIds: ['p', 'q'], assigneeIds: ['m', 'n'] }));
+		h.store.edit('a', { poleIds: ['q', 'p'], assigneeIds: ['n', 'm'] });
+		await h.cache.refresh(h.wait(1));
+		expect(h.cache.get('a')?.poleIds).toEqual(['q', 'p']);
+		expect(h.changes).toEqual([]);
+	});
+});

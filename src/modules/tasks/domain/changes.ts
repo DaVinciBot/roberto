@@ -8,7 +8,8 @@ function shape(task: Task): string {
 	const { parentId, subtaskIds, blockedByIds } = task;
 	return JSON.stringify([
 		[url, title, status, priority, parentId, due?.start, due?.end],
-		[assigneeIds, poleIds, subtaskIds, blockedByIds]
+		// L'ordre des identifiants ne compte pas, comme pour une saisie.
+		[assigneeIds, poleIds, subtaskIds, blockedByIds].map((ids) => [...ids].sort())
 	]);
 }
 

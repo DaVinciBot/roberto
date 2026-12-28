@@ -51,13 +51,14 @@ function createEntries(deps: CacheDeps) {
 	function apply(id: string, task: Task | undefined, changed: Set<string>): void {
 		const next = task?.status === 'Archivée' ? undefined : task;
 		const previous = tasks.get(id);
-		if (previous && next ? sameTask(previous, next) : previous === next) {
-			return;
-		}
+		// Gardée même sans changement : l'ordre des pôles compte pour les rappels.
 		if (next) {
 			tasks.set(id, next);
 		} else {
 			tasks.delete(id);
+		}
+		if (previous && next ? sameTask(previous, next) : previous === next) {
+			return;
 		}
 		for (const poleId of [...(previous?.poleIds ?? []), ...(next?.poleIds ?? [])]) {
 			changed.add(poleId);
@@ -175,7 +176,9 @@ function createReads(context: ReadContext) {
 		}
 		const changed = new Set<string>();
 		commit(changed);
-		snapshot.updatedAt = startedAt;
+		if (startedAt > snapshot.updatedAt) {
+			snapshot.updatedAt = startedAt;
+		}
 		succeeded(full);
 		entries.notify(changed);
 	}
@@ -186,6 +189,7 @@ function createReads(context: ReadContext) {
 		return result;
 	}
 
+	// L'heure est prise au départ réel de la lecture, pas à sa mise en file.
 	return {
 		load: (): Promise<void> =>
 			inTurn(() => {
@@ -194,12 +198,13 @@ function createReads(context: ReadContext) {
 				return read(startedAt, () => fetchAll(startedAt), { full: true, mayReject });
 			}),
 		// Sans chargement réussi, il n'y a rien à compléter : tout est relu.
-		refresh: (now: Date): Promise<void> =>
-			inTurn(() =>
-				snapshot.loadedAt
-					? read(now, fetchChanged, { full: false })
-					: read(now, () => fetchAll(now), { full: true })
-			)
+		refresh: (): Promise<void> =>
+			inTurn(() => {
+				const startedAt = deps.now();
+				return snapshot.loadedAt
+					? read(startedAt, fetchChanged, { full: false })
+					: read(startedAt, () => fetchAll(startedAt), { full: true });
+			})
 	};
 }
 
