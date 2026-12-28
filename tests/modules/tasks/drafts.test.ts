@@ -91,6 +91,15 @@ describe('brouillons', () => {
 		expect(drafts.take('autre', other)).toBeDefined();
 	});
 
+	it("évince d'abord les saisies jamais envoyées", () => {
+		const drafts = createDrafts({ now: clock().now });
+		const refused = drafts.save('a', { ...draft(), submitted: true });
+		const opened = Array.from({ length: 5 }, () => drafts.save('a', draft()));
+		expect(drafts.read('a', refused)).toBeDefined();
+		expect(drafts.read('a', opened[0] ?? '')).toBeUndefined();
+		expect(drafts.read('a', opened[1] ?? '')).toBeDefined();
+	});
+
 	it('redonne 15 minutes à la saisie que son auteur rouvre, à lui seul', () => {
 		const time = clock();
 		const drafts = createDrafts({ now: time.now });

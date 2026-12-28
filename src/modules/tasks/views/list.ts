@@ -63,9 +63,12 @@ function filterLines({ filters }: Page, context: ListContext, t: Translate): str
 	const { person, poleId, status, overdue } = filters;
 	const pole = context.poles.find(({ id }) => id === poleId);
 	const other = person !== undefined && person !== context.viewerId;
+	const named = pole
+		? t('tasks:list.pole', { pole: fitted(pole.name, POLE_ROOM, 2 * POLE_ROOM) })
+		: t('tasks:list.poleGone');
 	return [
 		...(other ? [t('tasks:list.person', { member: userMention(person) })] : []),
-		...(pole ? [t('tasks:list.pole', { pole: fitted(pole.name, POLE_ROOM, 2 * POLE_ROOM) })] : []),
+		...(poleId === undefined ? [] : [named]),
 		...(status ? [t('tasks:list.status', { status })] : []),
 		...(overdue ? [t('tasks:list.overdue')] : [])
 	];

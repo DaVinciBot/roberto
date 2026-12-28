@@ -458,3 +458,19 @@ describe('modification calculée sur la tâche relue', () => {
 		expect(h.entries).toEqual([]);
 	});
 });
+
+describe('statut sous condition', () => {
+	it('décide sur la tâche relue, et audite comme un changement de statut', async () => {
+		const h = createTasksHarness([task('a')]);
+		await h.cache.load();
+		h.store.edit('a', { status: 'Terminée' });
+
+		await h.service.changeStatus('1', 'a', 'Annulée', ({ status }) => status === 'Pas commencée');
+		expect(h.store.count('update')).toBe(0);
+		expect(h.entries).toEqual([]);
+
+		await h.service.changeStatus('1', 'a', 'Annulée', ({ status }) => status === 'Terminée');
+		expect(h.store.calls.at(-1)?.args[1]).toEqual({ status: 'Annulée' });
+		expect(h.entries.at(-1)).toMatchObject({ action: 'task.status' });
+	});
+});

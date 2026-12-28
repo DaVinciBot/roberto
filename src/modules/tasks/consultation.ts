@@ -17,7 +17,7 @@ import {
 import { DataError, describeError, TransientError } from '../../core/errors.js';
 import type { Translate } from '../../core/i18n.js';
 import type { InteractionContext } from '../../discord/definitions.js';
-import { replyPrivately } from '../../discord/replies.js';
+import { replyPrivately, reportFailure } from '../../discord/replies.js';
 import type { TaskCache } from './cache.js';
 import type { CreationDeps } from './creation.js';
 import { dayOf } from './domain/dates.js';
@@ -28,6 +28,9 @@ import type { TaskStore } from './store.js';
 import { renderCard } from './views/card.js';
 import { renderList } from './views/list.js';
 import { textMessage, type TaskMessage } from './views/message.js';
+
+/** Notion peut se taire plus d'une minute : la fiche n'attend pas sa description. */
+const DESCRIPTION_WAIT_MS = 3_000;
 
 export type ConsultationDeps = CreationDeps & {
 	readonly cache: Pick<TaskCache, 'get' | 'all' | 'poles' | 'members' | 'stale' | 'updatedAt'>;
@@ -76,26 +79,43 @@ export async function replyList(
 	await interaction.reply({ ...message, flags: MessageFlags.Ephemeral });
 }
 
-/** La description n'est pas au cache : sans elle, la fiche se montre quand même. */
+/**
+ * La description n'est pas au cache : sans elle, la fiche se montre quand même. Une
+ * réponse ou un échec arrivé trop tard est absorbé.
+ */
 async function descriptionOf(
 	{ store, logger }: ConsultationDeps,
 	id: string
 ): Promise<string | undefined> {
-	try {
-		return await store.getDescription(id);
-	} catch (error) {
-		if (!(error instanceof TransientError || error instanceof DataError)) {
+	let late = false;
+	const read = store.getDescription(id).catch((error: unknown) => {
+		const expected = error instanceof TransientError || error instanceof DataError;
+		if (!expected && !late) {
 			throw error;
 		}
 		logger.warn({ err: describeError(error) }, 'tâches : description sans réponse de Notion');
 		return undefined;
+	});
+	let timer: NodeJS.Timeout | undefined;
+	const timeout = new Promise<undefined>((resolve) => {
+		timer = setTimeout(() => {
+			late = true;
+			resolve(undefined);
+		}, DESCRIPTION_WAIT_MS);
+	});
+	try {
+		return await Promise.race([read, timeout]);
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
+/** `reread` : Notion vient de donner la tâche, elle n'est pas périmée. */
 export async function cardMessage(
 	deps: ConsultationDeps,
 	task: Task,
-	t: Translate
+	t: Translate,
+	{ reread = false }: { reread?: boolean } = {}
 ): Promise<TaskMessage> {
 	const { accounts, cache, now } = deps;
 	const description = await descriptionOf(deps, task.id);
@@ -105,7 +125,7 @@ export async function cardMessage(
 		poles: cache.poles(),
 		now: now(),
 		find: (id: string) => cache.get(id),
-		...(cache.stale && { stale: cache.updatedAt }),
+		...(!reread && cache.stale && { stale: cache.updatedAt }),
 		description
 	};
 	return renderCard(task, context, t);
@@ -147,32 +167,65 @@ export const cardButton = (taskId: string, t: Translate): ButtonBuilder =>
 		.setLabel(t('tasks:card.reopen'))
 		.setStyle(ButtonStyle.Secondary);
 
+interface StatusChange {
+	readonly taskId: string;
+	readonly status: Status;
+	/** Le statut sur lequel une question a été posée : s'il a changé, rien n'est écrit. */
+	readonly askedOn?: string | undefined;
+}
+
+/** Dit pourquoi le statut n'a pas changé ; la fiche reste telle quelle. */
+async function replyUnchanged(
+	deps: ConsultationDeps,
+	interaction: ButtonInteraction | AnySelectMenuInteraction,
+	{ taskId, error }: { taskId: string; error: unknown },
+	t: Translate
+): Promise<void> {
+	if (error instanceof TaskGoneError) {
+		// La fiche ne vaut plus rien : ses boutons disparaissent.
+		await interaction.editReply(textMessage(t('tasks:card.gone')));
+		return;
+	}
+	const back = new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+		cardButton(taskId, t)
+	);
+	const answer = (text: string): Promise<void> => replyPrivately(interaction, text, [back]);
+	if (error instanceof TransientError) {
+		deps.logger.warn({ err: describeError(error) }, 'tâches : statut sans réponse de Notion');
+		await answer(t('tasks:card.noAnswer'));
+		return;
+	}
+	if (!(error instanceof DataError)) {
+		throw error;
+	}
+	await reportFailure(deps, { source: 'tasks/status', error }, () =>
+		answer(t('tasks:card.refused'))
+	);
+}
+
 /** Change le statut depuis la fiche, qui montre alors le résultat. */
 export async function changeStatus(
 	deps: ConsultationDeps,
 	interaction: ButtonInteraction | AnySelectMenuInteraction,
-	{ taskId, status }: { taskId: string; status: Status },
-	{ t, logger }: InteractionContext
+	{ taskId, status, askedOn }: StatusChange,
+	{ t }: InteractionContext
 ): Promise<void> {
 	await interaction.deferUpdate();
+	const outcome = { moved: false };
+	const unmoved = (current: Task): boolean => {
+		outcome.moved = askedOn !== undefined && current.status !== askedOn;
+		return !outcome.moved;
+	};
 	let task;
 	try {
-		task = await deps.service.changeStatus(interaction.user.id, taskId, status);
+		task = await deps.service.changeStatus(interaction.user.id, taskId, status, unmoved);
 	} catch (error) {
-		if (error instanceof TaskGoneError) {
-			// La fiche ne vaut plus rien : ses boutons disparaissent.
-			await interaction.editReply(textMessage(t('tasks:card.gone')));
-			return;
-		}
-		if (!(error instanceof TransientError)) {
-			throw error;
-		}
-		logger.warn({ err: describeError(error) }, 'tâches : statut sans réponse de Notion');
-		const back = new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-			cardButton(taskId, t)
-		);
-		await replyPrivately(interaction, t('tasks:card.noAnswer'), [back]);
+		await replyUnchanged(deps, interaction, { taskId, error }, t);
 		return;
 	}
-	await interaction.editReply(await cardMessage(deps, task, t));
+	const message = await cardMessage(deps, task, t, { reread: true });
+	if (outcome.moved) {
+		message.content = [t('tasks:cancel.moved'), message.content].filter(Boolean).join('\n');
+	}
+	await interaction.editReply(message);
 }

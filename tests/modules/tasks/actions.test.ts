@@ -1,7 +1,7 @@
 /* Changer le statut et modifier une tâche. */
 
-import { describe, expect, it } from 'vitest';
-import { TransientError } from '../../../src/core/errors.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DataError, TransientError } from '../../../src/core/errors.js';
 import { STATUSES, type Task } from '../../../src/modules/tasks/domain/task.js';
 import { OTHER_POLE, POLE } from '../../support/boards.js';
 import { createConsultHarness, ME, NOTION_URL } from '../../support/consultHarness.js';
@@ -15,7 +15,7 @@ import {
 	STRANGER,
 	type Sent
 } from '../../support/createHarness.js';
-import { task } from '../../support/memoryStore.js';
+import { settle, task } from '../../support/memoryStore.js';
 import type { Answers } from '../../support/modalSubmit.js';
 
 const base: Partial<Task> = { url: `${NOTION_URL}a`, title: 'Relancer', poleIds: [POLE.id] };
@@ -74,14 +74,14 @@ describe('statut', () => {
 		expect(sent.content).toContain('Annuler « Relancer » ?');
 		expect(sent.embeds).toEqual([]);
 		expect(sent.components.map(({ custom_id }) => custom_id)).toEqual([
-			'tasks:cancel:a:yes',
+			'tasks:cancel:a:yes:Pas commencée',
 			'tasks:cancel:a:no'
 		]);
 
 		const kept = await h.click('tasks:cancel:a:no');
 		expect(h.updates()).toEqual([]);
 		expect(status(last(kept))).toBe('Pas commencée');
-		const done = await h.click('tasks:cancel:a:yes');
+		const done = await h.click('tasks:cancel:a:yes:Pas commencée');
 		expect(h.updates()).toEqual([{ status: 'Annulée' }]);
 		expect(status(last(done))).toBe('Annulée');
 	});
@@ -254,5 +254,121 @@ describe('modifier', () => {
 		expect(h.updates()).toEqual([{ title: 'Une fois' }]);
 		expect(again.content).toContain("n'est plus disponible");
 		expect(again.content).not.toMatch(/envoyée|15 minutes/);
+		expect(again.content).toContain('Titre saisi : Deux fois');
+	});
+});
+
+describe('saisie qui ne sera pas rejouée', () => {
+	it('rend le titre et la date saisis, échappés, pour les recopier', async () => {
+		const { h, send } = await edit();
+		await send({ title: 'Une fois' });
+		const title = `<@123> **${'x'.repeat(190)}`;
+		const sent = last(await send({ title, due: 'demain' }));
+
+		expect(h.updates()).toEqual([{ title: 'Une fois' }]);
+		expect(sent.content).toContain('Titre saisi : \\<@123\\> \\*\\*xxx');
+		expect(sent.content).toContain('Échéance saisie : demain');
+		expect(sent.allowedMentions).toEqual({ parse: [] });
+	});
+});
+
+describe('« Oui » tardif', () => {
+	it.each(['Terminée', 'En cours', 'Archivée'] as const)(
+		"n'annule pas une tâche passée à « %s » depuis la question",
+		async (moved) => {
+			const h = await createConsultHarness({ tasks: tasks() });
+			const asked = last(await h.click('tasks:status:a:Annulée'));
+			h.store.edit('a', { status: moved });
+
+			const sent = last(await h.click(idOf(asked, 'tasks:cancel:a:yes')));
+
+			expect(h.updates()).toEqual([]);
+			expect(status(sent)).toBe(moved);
+			expect(sent.content).toContain("je n'ai rien écrit");
+		}
+	);
+});
+
+describe('Notion refuse', () => {
+	const refused = () => new DataError('requête refusée par Notion', 'validation_error');
+
+	it("garde la saisie d'une modification et alerte, sans titre", async () => {
+		const { h, send } = await edit();
+		h.store.fail('update', refused());
+		const sent = last(await send({ title: 'SECRET' }));
+
+		expect(sent.content).toContain('Notion a refusé la modification');
+		expect(h.alert).toHaveBeenCalledOnce();
+		expect(JSON.stringify(h.alert.mock.calls)).not.toContain('SECRET');
+		expect(h.output()).not.toContain('SECRET');
+		const reopened = shownModal(await h.click(idOf(sent, 'tasks:retry:')));
+		expect(prefilled(reopened)).toMatchObject({ title: 'SECRET' });
+	});
+
+	it("dit clairement qu'un statut est refusé, et alerte", async () => {
+		const h = await createConsultHarness({ tasks: tasks() });
+		h.store.fail('update', refused());
+		const sent = last(await h.click('tasks:status:a:Terminée'));
+
+		expect(sent.content).toContain('Notion a refusé le changement de statut');
+		expect(sent.components.map(({ custom_id }) => custom_id)).toEqual(['tasks:card:a']);
+		expect(h.alert).toHaveBeenCalledOnce();
+		expect(JSON.stringify(h.alert.mock.calls)).not.toContain('Relancer');
+	});
+});
+
+describe('Notion ne donne pas la description', () => {
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	/** La réponse doit partir après trois secondes, description ou non. */
+	async function answered<T>(pending: Promise<T>): Promise<T> {
+		let done = false;
+		void pending.then(() => (done = true));
+		await settle();
+		await vi.advanceTimersByTimeAsync(3_000);
+		await settle();
+		expect(done).toBe(true);
+		return pending;
+	}
+
+	const held = (h: Awaited<ReturnType<typeof createConsultHarness>>) => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		return h.store.hold('getDescription');
+	};
+	const MISSING = 'Description indisponible';
+
+	it('montre la fiche du statut changé sans attendre', async () => {
+		const h = await createConsultHarness({ tasks: tasks() });
+		const gate = held(h);
+		const fake = await answered(h.click('tasks:status:a:Terminée'));
+
+		expect(status(last(fake))).toBe('Terminée');
+		expect(last(fake).embeds[0]?.description).toContain(MISSING);
+		gate.release();
+		await settle();
+		expect(fake.editReply).toHaveBeenCalledOnce();
+	});
+
+	it('répond au formulaire sans attendre', async () => {
+		const { h, send } = await edit();
+		held(h);
+		const fake = await answered(send({ title: 'Nouveau' }));
+
+		expect(last(fake).content).toBe('Tâche modifiée.');
+		expect(last(fake).embeds[0]?.description).toContain(MISSING);
+	});
+
+	it('ouvre la fiche sans attendre, et absorbe un échec tardif', async () => {
+		const h = await createConsultHarness({ tasks: tasks() });
+		h.store.fail('getDescription', new Error('tardive'));
+		const gate = held(h);
+		const fake = await answered(h.click('tasks:card:a'));
+
+		expect(last(fake).embeds[0]?.description).toContain(MISSING);
+		gate.release();
+		await settle();
+		expect(fake.followUp).toHaveBeenCalledOnce();
 	});
 });

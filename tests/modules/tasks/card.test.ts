@@ -124,12 +124,35 @@ describe("fiche d'une tâche", () => {
 			await h.click('tasks:status:ailleurs:Terminée'),
 			await h.choose('tasks:status:ailleurs', 'Terminée'),
 			await h.choose('tasks:pick:', 'ailleurs'),
-			await h.click('tasks:cancel:ailleurs:yes')
+			await h.click('tasks:cancel:ailleurs:yes:En cours')
 		]) {
 			expect(fake.sent).toEqual([expect.objectContaining({ private: true })]);
 			expect(last(fake).content).toContain("n'est plus dans ma liste");
 		}
 		expect(h.store.count('get')).toBe(0);
+	});
+
+	it('nomme « (sans titre) » une tâche liée sans titre', async () => {
+		const { sent } = await open([
+			task('a', { parentId: 'p', subtaskIds: ['s'] }),
+			task('p', { title: '  ' }),
+			task('s', { title: '' })
+		]);
+		expect(fields(sent)).toMatchObject({
+			'Tâche parente': '• (sans titre)',
+			'Sous-tâches': '• (sans titre)'
+		});
+	});
+
+	it("n'affiche pas l'heure des données sur une tâche que Notion vient de donner", async () => {
+		const h = await createConsultHarness({ tasks: TASKS });
+		h.store.fail('listChangedSince', new TransientError('panne'));
+		await h.sync();
+
+		const written = last(await h.click('tasks:status:a:Terminée'));
+		expect(written.embeds[0]?.footer).toBeUndefined();
+		const cached = last(await h.click('tasks:card:s'));
+		expect(cached.embeds[0]?.footer?.text).toContain('données du');
 	});
 
 	it("s'ouvre depuis la confirmation d'une création", async () => {

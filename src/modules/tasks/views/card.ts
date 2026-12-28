@@ -49,8 +49,8 @@ const PARIS_TIME = new Intl.DateTimeFormat('fr-FR', {
 	timeZone: 'Europe/Paris'
 });
 
-const title = (task: Task, t: Translate): string =>
-	task.title.trim() === '' ? t('tasks:board.untitled') : fitted(task.title, TITLE_MAX, TITLE_ROOM);
+const title = (task: Task, t: Translate, max = TITLE_MAX, room = TITLE_ROOM): string =>
+	task.title.trim() === '' ? t('tasks:board.untitled') : fitted(task.title, max, room);
 
 /** Le jour, et l'heure à Paris s'il y en a une. */
 function moment(value: string, t: Translate): string {
@@ -98,7 +98,7 @@ function related(ids: readonly string[], context: CardContext, t: Translate): st
 	if (known.length === 0) {
 		return t('tasks:card.count', { count: ids.length });
 	}
-	const lines = known.map((task) => `• ${fitted(task.title, NAME_MAX, 2 * NAME_MAX)}`);
+	const lines = known.map((task) => `• ${title(task, t, NAME_MAX, 2 * NAME_MAX)}`);
 	return listed(lines, { separator: '\n', hidden: ids.length - known.length }, t);
 }
 
@@ -218,7 +218,12 @@ export function cancelQuestion(task: Task, t: Translate): TaskMessage {
 	const message = textMessage(t('tasks:cancel.question', { title: title(task, t) }));
 	message.components = [
 		row(
-			button(`tasks:cancel:${task.id}:yes`, t('tasks:cancel.yes'), ButtonStyle.Danger),
+			// Le statut du moment : s'il change avant la réponse, rien ne sera annulé.
+			button(
+				`tasks:cancel:${task.id}:yes:${task.status}`,
+				t('tasks:cancel.yes'),
+				ButtonStyle.Danger
+			),
 			button(`tasks:cancel:${task.id}:no`, t('tasks:cancel.no'))
 		)
 	];

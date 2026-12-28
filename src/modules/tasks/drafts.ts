@@ -39,6 +39,8 @@ export interface Draft extends Shown {
 	readonly openedKeptPoleIds?: readonly string[];
 	/** Pour une modification : un champ égal à sa valeur ici n'a pas été changé. */
 	readonly original?: Shown;
+	/** La personne l'a envoyée : c'est la dernière qu'on évince. */
+	readonly submitted?: boolean;
 	/** Le titre de la tâche dépasse la limite : le formulaire n'en montre que le début. */
 	readonly titleCut?: boolean;
 }
@@ -98,6 +100,11 @@ export function createDrafts({ now }: { readonly now: () => Date }): Drafts {
 		save(ownerId, draft) {
 			purge();
 			const theirs = [...entries].filter(([, entry]) => entry.ownerId === ownerId);
+			// Les formulaires jamais envoyés partent d'abord, les plus anciens en tête.
+			theirs.sort(
+				([, one], [, other]) =>
+					Number(one.draft.submitted ?? false) - Number(other.draft.submitted ?? false)
+			);
 			for (const [key] of theirs.slice(0, Math.max(0, theirs.length - MAX_PER_OWNER + 1))) {
 				entries.delete(key);
 			}

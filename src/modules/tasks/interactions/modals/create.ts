@@ -20,7 +20,7 @@ async function execute(
 ): Promise<void> {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	const previous = deps.drafts.take(interaction.user.id, key);
-	const draft = readForm(interaction, previous ?? BLANK);
+	const draft = { ...readForm(interaction, previous ?? BLANK), submitted: true };
 	if (!previous) {
 		// Rien n'est créé sans vérification : ce formulaire a peut-être déjà servi.
 		await replyWithRetry(deps, interaction, { text: t('tasks:create.expiredForm'), draft }, t);

@@ -69,6 +69,7 @@ function draftOf(
 		assigneeDiscordIds: assignee ? [assignee.id] : [],
 		dueText: options.getString('echeance') ?? '',
 		poleIds: knownPoles(deps, given ?? deps.boards.poleOfChannel(channelId)),
+		submitted: true,
 		...(priority && { priority })
 	};
 }

@@ -43,11 +43,22 @@ describe('« Réessayer »', () => {
 		]);
 	});
 
-	it('ne dit rien de faux quand un formulaire de trop a évincé la saisie', async () => {
+	it('garde la saisie refusée malgré les formulaires ouverts sans envoi', async () => {
 		const h = await createCreateHarness();
 		const refused = last(await h.slash({ titre: 'Titre', echeance: 'hier' }));
 		for (let opened = 0; opened < 5; opened += 1) {
 			await h.click(`tasks:new:${OTHER_POLE.id}`);
+		}
+
+		const retry = await h.click(idOf(refused, RETRY));
+		expect(prefilled(shownModal(retry))).toMatchObject({ title: 'Titre' });
+	});
+
+	it('ne dit rien de faux quand cinq autres saisies ont évincé la saisie', async () => {
+		const h = await createCreateHarness();
+		const refused = last(await h.slash({ titre: 'Titre', echeance: 'hier' }));
+		for (let sent = 0; sent < 5; sent += 1) {
+			await h.slash({ titre: 'Autre', echeance: 'hier' });
 		}
 
 		const sent = last(await h.click(idOf(refused, RETRY)));

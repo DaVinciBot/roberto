@@ -14,13 +14,14 @@ async function execute(
 	argument: string,
 	ctx: InteractionContext
 ): Promise<void> {
-	const [pageId = '', answer] = argument.split(':');
+	const [pageId = '', answer, askedOn = ''] = argument.split(':');
 	const task = await findTask(deps, interaction, pageId, ctx.t);
 	if (!task) {
 		return;
 	}
 	if (answer === 'yes') {
-		await changeStatus(deps, interaction, { taskId: task.id, status: 'Annulée' }, ctx);
+		const change = { taskId: task.id, status: 'Annulée', askedOn } as const;
+		await changeStatus(deps, interaction, change, ctx);
 		return;
 	}
 	await interaction.deferUpdate();

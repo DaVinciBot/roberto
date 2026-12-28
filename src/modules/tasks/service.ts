@@ -23,7 +23,13 @@ export type Revision = TaskChanges | ((current: Task) => TaskChanges);
 export interface TaskService {
 	create(actorId: string, task: NewTask): Promise<Task>;
 	update(actorId: string, id: string, changes: Revision): Promise<Task>;
-	changeStatus(actorId: string, id: string, status: Status): Promise<Task>;
+	/** `onlyIf` juge la tâche relue : s'il refuse, rien n'est écrit. */
+	changeStatus(
+		actorId: string,
+		id: string,
+		status: Status,
+		onlyIf?: (current: Task) => boolean
+	): Promise<Task>;
 	/** Les nouveaux assignés seulement. */
 	onAssigned(listener: (task: Task, notionIds: readonly string[], actorId: string) => void): void;
 }
@@ -203,8 +209,13 @@ export function createTaskService(deps: ServiceDeps): TaskService {
 				fields: Object.keys(changed),
 				...(changed.status && { status: changed.status })
 			})),
-		changeStatus: (actorId, id, status) =>
-			change({ actorId, action: 'task.status' }, id, { status }, () => ({ status })),
+		changeStatus: (actorId, id, status, onlyIf = () => true) =>
+			change(
+				{ actorId, action: 'task.status' },
+				id,
+				(current) => (onlyIf(current) ? { status } : {}),
+				() => ({ status })
+			),
 		onAssigned
 	};
 }

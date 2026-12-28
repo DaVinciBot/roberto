@@ -4,13 +4,14 @@
  */
 
 import { MessageFlags, type ModalSubmitInteraction } from 'discord.js';
-import { describeError, TransientError } from '../../../../core/errors.js';
+import { DataError, describeError, TransientError } from '../../../../core/errors.js';
+import type { Translate } from '../../../../core/i18n.js';
 import {
 	defineComponent,
 	type ComponentDefinition,
 	type InteractionContext
 } from '../../../../discord/definitions.js';
-import { replyPrivately } from '../../../../discord/replies.js';
+import { replyPrivately, reportFailure } from '../../../../discord/replies.js';
 import { cardButton, cardMessage, type ConsultationDeps } from '../../consultation.js';
 import { refusal, replyWithRetry } from '../../creation.js';
 import { effectiveChanges } from '../../domain/changes.js';
@@ -18,6 +19,7 @@ import { dayOf } from '../../domain/dates.js';
 import { checkDraft, editChanges, type Draft } from '../../drafts.js';
 import { TaskGoneError } from '../../service.js';
 import type { NewTask } from '../../store.js';
+import { escapeText } from '../../views/board.js';
 import { EDIT_FORM, readForm } from '../../views/forms.js';
 
 interface Request {
@@ -26,12 +28,40 @@ interface Request {
 	readonly checked: NewTask;
 }
 
+/** Dit pourquoi la modification n'est pas faite, et garde la saisie. */
+async function replyUnsaved(
+	deps: ConsultationDeps,
+	interaction: ModalSubmitInteraction,
+	{ error, request }: { error: unknown; request: Request },
+	t: Translate
+): Promise<void> {
+	if (error instanceof TaskGoneError) {
+		await replyPrivately(interaction, t('tasks:card.gone'));
+		return;
+	}
+	const { taskId, draft } = request;
+	const answer = (text: string): Promise<void> => {
+		const extra = [cardButton(taskId, t)];
+		return replyWithRetry(deps, interaction, { text, draft, extra }, t);
+	};
+	if (error instanceof TransientError) {
+		deps.logger.warn({ err: describeError(error) }, 'tâches : modification sans réponse de Notion');
+		await answer(t('tasks:edit.noAnswer'));
+		return;
+	}
+	if (!(error instanceof DataError)) {
+		throw error;
+	}
+	await reportFailure(deps, { source: 'tasks/edit', error }, () => answer(t('tasks:edit.refused')));
+}
+
 async function save(
 	deps: ConsultationDeps,
 	interaction: ModalSubmitInteraction,
-	{ taskId, draft, checked }: Request,
-	{ t, logger }: InteractionContext
+	request: Request,
+	{ t }: InteractionContext
 ): Promise<void> {
+	const { taskId, draft, checked } = request;
 	const outcome = { unchanged: false };
 	let task;
 	try {
@@ -41,23 +71,25 @@ async function save(
 			return changes;
 		});
 	} catch (error) {
-		if (error instanceof TaskGoneError) {
-			await replyPrivately(interaction, t('tasks:card.gone'));
-			return;
-		}
-		if (!(error instanceof TransientError)) {
-			throw error;
-		}
-		logger.warn({ err: describeError(error) }, 'tâches : modification sans réponse de Notion');
-		const text = t('tasks:edit.noAnswer');
-		const extra = [cardButton(taskId, t)];
-		await replyWithRetry(deps, interaction, { text, draft, extra }, t);
+		await replyUnsaved(deps, interaction, { error, request }, t);
 		return;
 	}
-	const message = await cardMessage(deps, task, t);
+	const message = await cardMessage(deps, task, t, { reread: true });
 	const note = t(outcome.unchanged ? 'tasks:edit.unchanged' : 'tasks:edit.done');
 	const content = [note, message.content].filter(Boolean).join('\n');
 	await interaction.followUp({ ...message, content, flags: MessageFlags.Ephemeral });
+}
+
+/** La saisie ne sera pas rejouée : son titre et sa date sont rendus, à recopier. */
+function lostText(interaction: ModalSubmitInteraction, t: Translate): string {
+	const typed = (id: string): string => escapeText(interaction.fields.getTextInputValue(id).trim());
+	const title = typed('title');
+	const date = typed('due');
+	return [
+		t('tasks:edit.lost'),
+		...(title ? [t('tasks:edit.typedTitle', { title })] : []),
+		...(date ? [t('tasks:edit.typedDue', { date })] : [])
+	].join('\n');
 }
 
 async function execute(
@@ -71,10 +103,10 @@ async function execute(
 	const taskId = previous?.taskId;
 	// Sans les valeurs montrées à l'ouverture, rien ne dit ce que la personne a changé.
 	if (!previous || taskId === undefined) {
-		await replyPrivately(interaction, ctx.t('tasks:edit.lost'));
+		await replyPrivately(interaction, lostText(interaction, ctx.t));
 		return;
 	}
-	const draft = readForm(interaction, previous);
+	const draft = { ...readForm(interaction, previous), submitted: true };
 	const checked = checkDraft(draft, deps.accounts, dayOf(deps.now()));
 	if (!checked.ok) {
 		const text = refusal(checked, ctx.t, 'tasks:edit.kept');

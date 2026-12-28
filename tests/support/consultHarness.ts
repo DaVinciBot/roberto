@@ -14,7 +14,7 @@ export interface ListOptions {
 	readonly enRetard?: boolean;
 }
 
-function listOptions({ personne, pole, statut, enRetard }: ListOptions) {
+function listOptions({ personne, pole, statut, enRetard }: ListOptions, typed = '') {
 	const strings: Record<string, string | undefined> = { pole, statut };
 	return {
 		getUser: (name: string) => {
@@ -35,7 +35,8 @@ function listOptions({ personne, pole, statut, enRetard }: ListOptions) {
 			}
 			return enRetard ?? null;
 		},
-		getFocused: () => ({ name: 'pole', value: '' })
+		// Comme discord.js : la saisie seule, sauf si l'option entière est demandée.
+		getFocused: (full?: boolean) => (full ? { name: 'pole', value: typed } : typed)
 	};
 }
 
@@ -67,5 +68,16 @@ export async function createConsultHarness(
 	const updates = () =>
 		harness.store.calls.filter(({ method }) => method === 'update').map(({ args }) => args[1]);
 
-	return { ...harness, list, updates };
+	async function suggestPole(value: string) {
+		const fake = fakeInteraction({
+			kind: 'autocomplete',
+			commandName: 'taches',
+			userId: ACTOR,
+			options: listOptions({}, value)
+		});
+		await harness.route(fake.interaction);
+		return fake.respond.mock.calls[0]?.[0];
+	}
+
+	return { ...harness, list, updates, suggestPole };
 }

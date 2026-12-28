@@ -136,6 +136,20 @@ describe('/taches', () => {
 	});
 });
 
+describe('pôle disparu et saisie des pôles', () => {
+	it('dit dans la liste que le pôle filtré a disparu', async () => {
+		const h = await createConsultHarness({ tasks: TASKS });
+		const sent = last(await h.click(`tasks:page:0:${ACTOR}:disparu::0`));
+		expect(text(sent)).toContain("Ce pôle n'existe plus.");
+	});
+
+	it('propose les pôles à la saisie', async () => {
+		const h = await createConsultHarness();
+		await expect(h.suggestPole('tres')).resolves.toEqual([{ name: POLE.name, value: POLE.id }]);
+		await expect(h.suggestPole('')).resolves.toHaveLength(2);
+	});
+});
+
 describe('boutons des tableaux', () => {
 	it('« Mes tâches » montre les miennes en privé', async () => {
 		const h = await createConsultHarness({ tasks: TASKS });
