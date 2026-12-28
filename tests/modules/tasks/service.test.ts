@@ -127,7 +127,7 @@ describe('modifier', () => {
 		h.store.edit('a', { title: 'Dans Notion' });
 		await h.service.update('42', 'a', { title: 'Dans Notion' });
 		expect(h.store.count('update')).toBe(0);
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		expect(h.cache.get('a')?.title).toBe('Dans Notion');
 	});
 
@@ -192,7 +192,7 @@ describe('changer le statut', () => {
 		await h.service.changeStatus('42', 'a', 'Terminée');
 		await settle();
 		expect(h.completions.seen).toHaveBeenCalledExactlyOnceWith('a', '2026-12-28');
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await h.service.changeStatus('42', 'a', 'En cours');
 		await settle();
 		expect(h.completions.forget).toHaveBeenCalledExactlyOnceWith('a');
@@ -225,7 +225,7 @@ describe('actions sur une même tâche', () => {
 		await settle();
 		held.release();
 		await Promise.all([noop, done]);
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await settle();
 		expect(h.cache.get('a')?.status).toBe('Terminée');
 		expect(h.completions.seen).toHaveBeenCalledTimes(1);
@@ -260,7 +260,7 @@ describe('actions sur une même tâche', () => {
 		const noop = h.service.changeStatus('1', 'a', 'Pas commencée');
 		await settle();
 		h.store.edit('a', { title: 'Dans Notion' });
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		held.release();
 		await noop;
 		expect(h.cache.get('a')?.title).toBe('Dans Notion');
@@ -294,5 +294,124 @@ describe('actions sur une même tâche', () => {
 		expect(record).toHaveBeenCalledTimes(2);
 		audit.release();
 		await first;
+	});
+});
+
+describe('réponse de Notion plus ancienne que la relecture', () => {
+	const start = task('a', { title: 'Avant', status: 'En cours', poleIds: ['p'] });
+
+	/** Retient la réponse, puis fait finir une relecture pendant ce temps. */
+	async function overtaken(
+		h: Awaited<ReturnType<typeof loaded>>,
+		method: 'get' | 'update' | 'create',
+		act: () => Promise<Task>,
+		inNotion: () => void,
+		beforeAnswer?: () => void
+	) {
+		const held = h.store.hold(method);
+		const action = act();
+		action.catch(() => undefined);
+		await settle();
+		inNotion();
+		await h.later();
+		beforeAnswer?.();
+		held.release();
+		return { action };
+	}
+
+	async function trashedThenRestored(
+		beforeAnswer?: (h: Awaited<ReturnType<typeof loaded>>) => void
+	) {
+		const h = await loaded(start);
+		h.store.trash('a');
+		const { action } = await overtaken(
+			h,
+			'get',
+			() => h.service.changeStatus('1', 'a', 'Terminée'),
+			() => h.store.edit('a', { ...start, status: 'Terminée' }),
+			() => beforeAnswer?.(h)
+		);
+		return { h, action };
+	}
+
+	it('« disparue » : la tâche rétablie entre-temps est relue et reste', async () => {
+		const { h, action } = await trashedThenRestored();
+		await expect(action).resolves.toMatchObject({ status: 'Terminée' });
+		await settle();
+		expect(h.cache.get('a')?.status).toBe('Terminée');
+		expect(h.completions.seen).toHaveBeenCalledTimes(1);
+		expect(h.completions.forget).not.toHaveBeenCalled();
+		expect(h.store.count('get')).toBe(2);
+	});
+
+	it("« disparue » puis relecture en panne : l'état relu reste", async () => {
+		const { h, action } = await trashedThenRestored((h) => {
+			h.store.fail('get', down());
+		});
+		await expect(action).rejects.toThrow(TransientError);
+		await settle();
+		expect(h.cache.get('a')?.status).toBe('Terminée');
+		expect(h.completions.forget).not.toHaveBeenCalled();
+		expect(h.entries).toEqual([]);
+	});
+
+	async function lateUpdate(beforeAnswer?: (h: Awaited<ReturnType<typeof loaded>>) => void) {
+		const h = await loaded(start);
+		const { action } = await overtaken(
+			h,
+			'update',
+			() => h.service.update('1', 'a', { title: 'Après' }),
+			() => h.store.edit('a', { status: 'Terminée' }),
+			() => beforeAnswer?.(h)
+		);
+		const result = await action;
+		await settle();
+		return { h, result };
+	}
+
+	it("une réponse tardive d'écriture ne remet pas l'ancien état", async () => {
+		const { h, result } = await lateUpdate();
+		expect(h.cache.get('a')).toMatchObject({ title: 'Après', status: 'Terminée' });
+		expect(result.status).toBe('Terminée');
+		expect(h.completions.seen).toHaveBeenCalledTimes(1);
+		expect(h.completions.forget).not.toHaveBeenCalled();
+		expect(h.store.count('get')).toBe(2);
+	});
+
+	it("si la relecture échoue, l'action reste réussie et l'état relu reste", async () => {
+		const { h, result } = await lateUpdate((h) => {
+			h.store.fail('get', down());
+		});
+		expect(result.title).toBe('Après');
+		expect(h.cache.get('a')?.status).toBe('Terminée');
+		expect(h.completions.forget).not.toHaveBeenCalled();
+		expect(h.entries.map((entry) => entry.result)).toEqual(['success']);
+		expect(h.warn).toHaveBeenCalledTimes(1);
+	});
+
+	it('une tâche archivée pendant une écriture ne revient pas', async () => {
+		const h = await loaded(start);
+		const { action } = await overtaken(
+			h,
+			'update',
+			() => h.service.update('1', 'a', { title: 'Après' }),
+			() => h.store.edit('a', { status: 'Archivée' })
+		);
+		await action;
+		expect(h.cache.get('a')).toBeUndefined();
+	});
+
+	it('une tâche apparue pendant sa création garde son état le plus récent', async () => {
+		const h = await loaded();
+		const { action } = await overtaken(
+			h,
+			'create',
+			() => h.service.create('1', { title: 'T', assigneeIds: [], poleIds: [] }),
+			() => h.store.edit('new-1', { status: 'Terminée' })
+		);
+		await action;
+		await settle();
+		expect(h.cache.get('new-1')?.status).toBe('Terminée');
+		expect(h.completions.forget).not.toHaveBeenCalled();
 	});
 });

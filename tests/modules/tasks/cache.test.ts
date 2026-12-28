@@ -43,10 +43,10 @@ describe('lecture', () => {
 		const h = await loaded();
 		const loadedAt = h.clock.now;
 		h.store.fail('listChangedSince', down());
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		const second = h.wait(1);
-		await h.cache.refresh(second);
-		await h.cache.refresh(h.wait(1));
+		await h.cache.refresh();
+		await h.later();
 		const since = h.store.calls
 			.filter(({ method }) => method === 'listChangedSince')
 			.map(({ args }) => args[0]);
@@ -59,7 +59,7 @@ describe('lecture', () => {
 	it('la relecture complète retire une page disparue, pas la lecture par minute', async () => {
 		const h = await loaded(task('a', { poleIds: ['p'] }), task('b'));
 		h.store.trash('a');
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		expect(ids(h)).toEqual(['a', 'b']);
 		await h.cache.load();
 		expect(ids(h)).toEqual(['b']);
@@ -69,7 +69,7 @@ describe('lecture', () => {
 	it('une tâche passée à « Archivée » dans Notion sort du cache', async () => {
 		const h = await loaded(task('a', { poleIds: ['p'] }));
 		h.store.edit('a', { status: 'Archivée' });
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		expect(ids(h)).toEqual([]);
 		expect(h.changes).toEqual([['p']]);
 	});
@@ -82,7 +82,7 @@ describe('panne', () => {
 			const h = await loaded(task('a'));
 			const updatedAt = h.clock.now;
 			h.store.fail('listChangedSince', error);
-			await h.cache.refresh(h.wait(1));
+			await h.later();
 			h.store.fail('listAll', error);
 			await h.cache.load();
 			expect(ids(h)).toEqual(['a']);
@@ -90,7 +90,7 @@ describe('panne', () => {
 			expect(h.cache.updatedAt).toEqual(updatedAt);
 			expect(h.cache.loadedAt).toEqual(updatedAt);
 			expect(h.warn).toHaveBeenCalledTimes(1);
-			await h.cache.refresh(h.wait(1));
+			await h.later();
 			expect(h.cache.stale).toBe(false);
 		}
 	);
@@ -118,15 +118,15 @@ describe('panne', () => {
 		expect(h.cache.stale).toBe(true);
 		expect(h.cache.loadedAt).toBeUndefined();
 		h.store.fail('listAll', down());
-		await expect(h.cache.refresh(h.clock.now)).resolves.toBeUndefined();
-		await h.cache.refresh(h.clock.now);
+		await expect(h.cache.refresh()).resolves.toBeUndefined();
+		await h.cache.refresh();
 		expect(ids(h)).toEqual(['a']);
 	});
 
 	it('une erreur inattendue rejette', async () => {
 		const h = await loaded();
 		h.store.fail('listChangedSince', new TypeError('bogue'));
-		await expect(h.cache.refresh(h.wait(1))).rejects.toThrow(TypeError);
+		await expect(h.later()).rejects.toThrow(TypeError);
 		expect(h.cache.stale).toBe(true);
 	});
 });
@@ -138,7 +138,7 @@ describe('courses', () => {
 			const h = await loaded(task('a'));
 			h.store.edit('a', { title: 'ancien' });
 			const held = h.store.hold(method);
-			const read = method === 'listAll' ? h.cache.load() : h.cache.refresh(h.wait(1));
+			const read = method === 'listAll' ? h.cache.load() : h.later();
 			await settle();
 			h.cache.put(h.store.edit('a', { title: 'récent' }));
 			held.release();
@@ -154,7 +154,7 @@ describe('courses', () => {
 			h.store.edit('a', {});
 			h.store.edit('b', {});
 			const held = h.store.hold(method);
-			const read = method === 'listAll' ? h.cache.load() : h.cache.refresh(h.wait(1));
+			const read = method === 'listAll' ? h.cache.load() : h.later();
 			await settle();
 			h.cache.put(h.store.edit('a', { status: 'Archivée' }));
 			h.cache.remove('b');
@@ -182,7 +182,7 @@ describe('courses', () => {
 	it('un chargement demandé pendant une relecture passe après elle', async () => {
 		const h = await loaded(task('a'));
 		const held = h.store.hold('listChangedSince');
-		const refresh = h.cache.refresh(h.wait(1));
+		const refresh = h.later();
 		const load = h.cache.load();
 		await settle();
 		expect(h.store.count('listAll')).toBe(1);
@@ -196,7 +196,7 @@ describe('courses', () => {
 		const held = h.store.hold('listMembers');
 		h.store.fail('listAll', down());
 		const load = h.cache.load();
-		const refresh = h.cache.refresh(h.wait(1));
+		const refresh = h.later();
 		await settle();
 		expect(h.store.count('listChangedSince')).toBe(0);
 		held.release();
@@ -217,12 +217,12 @@ describe('courses', () => {
 describe('changements', () => {
 	it("signale l'ancien et le nouveau pôle, et rien quand rien ne change", async () => {
 		const h = await loaded(task('a', { poleIds: ['p'] }), task('b', { poleIds: ['r'] }));
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await h.cache.load();
 		h.cache.put(task('a', { poleIds: ['p'] }));
 		expect(h.changes).toEqual([]);
 		h.store.edit('a', { poleIds: ['q'] });
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		expect(h.changes).toEqual([['p', 'q']]);
 	});
 
@@ -249,9 +249,9 @@ describe('heure des données et ordre des identifiants', () => {
 	it('date une relecture mise en file de son départ réel', async () => {
 		const h = await loaded();
 		const held = h.store.hold('listChangedSince');
-		const first = h.cache.refresh(h.wait(1));
+		const first = h.later();
 		const load = h.cache.load();
-		const queued = h.cache.refresh(h.clock.now);
+		const queued = h.cache.refresh();
 		await settle();
 		const later = h.wait(5);
 		held.release();
@@ -262,14 +262,15 @@ describe('heure des données et ordre des identifiants', () => {
 	it("ne fait jamais reculer l'heure des données", async () => {
 		const h = await loaded();
 		const before = h.cache.updatedAt;
-		await h.cache.refresh(h.wait(-10));
+		h.wait(-10);
+		await h.cache.refresh();
 		expect(h.cache.updatedAt).toEqual(before);
 	});
 
 	it('garde le nouvel ordre des pôles sans rien signaler', async () => {
 		const h = await loaded(task('a', { poleIds: ['p', 'q'], assigneeIds: ['m', 'n'] }));
 		h.store.edit('a', { poleIds: ['q', 'p'], assigneeIds: ['n', 'm'] });
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		expect(h.cache.get('a')?.poleIds).toEqual(['q', 'p']);
 		expect(h.changes).toEqual([]);
 	});

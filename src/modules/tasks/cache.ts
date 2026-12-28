@@ -17,7 +17,7 @@ export interface TaskCache {
 	/** Relit tout. Seul le premier chargement rejette quand Notion est en panne. */
 	load(): Promise<void>;
 	/** Relit les changements ; les pages à la corbeille restent jusqu'au prochain `load`. */
-	refresh(now: Date): Promise<void>;
+	refresh(): Promise<void>;
 	all(): readonly Task[];
 	get(id: string): Task | undefined;
 	put(task: Task): void;

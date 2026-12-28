@@ -4,6 +4,7 @@
  */
 
 import type { AuditEntry, AuditLog } from '../../core/audit.js';
+import { describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
 import type { TaskCache } from './cache.js';
 import { effectiveChanges } from './domain/changes.js';
@@ -76,7 +77,41 @@ async function audited(audit: AuditLog, outcome: Outcome): Promise<Task> {
 	return outcome.task;
 }
 
-function createWriter({ store, cache, audit, logger }: ServiceDeps) {
+/**
+ * Range au cache la réponse d'une requête. `known` est l'entrée à son départ : si une lecture
+ * l'a changée depuis, la réponse est peut-être dépassée et la tâche est relue, une seule fois.
+ */
+function createReader({ store, cache }: ServiceDeps) {
+	async function keep(
+		id: string,
+		known: Task | undefined,
+		answer: Task | undefined
+	): Promise<Task | undefined> {
+		const latest = cache.get(id) === known ? answer : await store.get(id);
+		if (latest) {
+			cache.put(latest);
+		} else {
+			cache.remove(id);
+		}
+		return latest;
+	}
+
+	/** Relit la tâche avant d'écrire : le cache peut avoir une minute de retard. */
+	async function current(id: string): Promise<Task> {
+		const known = cache.get(id);
+		const task = (await store.get(id)) ?? (await keep(id, known, undefined));
+		if (!task) {
+			throw new TaskGoneError('tâche disparue');
+		}
+		return task;
+	}
+
+	return { keep, current };
+}
+
+function createWriter(deps: ServiceDeps) {
+	const { store, cache, audit, logger } = deps;
+	const { keep, current } = createReader(deps);
 	const assigned = createListeners<[Task, readonly string[], string]>(
 		logger,
 		'tâches : abonné aux assignations en échec'
@@ -85,6 +120,7 @@ function createWriter({ store, cache, audit, logger }: ServiceDeps) {
 
 	/** Écrit et met le cache à jour ; l'audit reste à faire. */
 	async function write({ entry, assignedBefore, run }: Write): Promise<Outcome> {
+		const known = entry.target === undefined ? undefined : cache.get(entry.target);
 		let task: Task;
 		try {
 			task = await run();
@@ -93,24 +129,20 @@ function createWriter({ store, cache, audit, logger }: ServiceDeps) {
 			// sans prévenir les nouveaux assignés.
 			return { error, entry: { ...entry, result: 'failure' } };
 		}
-		cache.put(task);
+		let latest = task;
+		try {
+			latest = (await keep(task.id, known, task)) ?? task;
+		} catch (error) {
+			// L'action a réussi : l'état relu reste, la lecture suivante tranchera.
+			logger.warn({ err: describeError(error) }, 'tâches : relecture après écriture en échec');
+		}
 		if (assignedBefore) {
 			const added = task.assigneeIds.filter((id) => !assignedBefore.includes(id));
 			if (added.length > 0) {
 				assigned.emit(task, added, entry.actorId);
 			}
 		}
-		return { task, entry: { ...entry, target: task.id, result: 'success' } };
-	}
-
-	/** Relit la tâche avant d'écrire : le cache peut avoir une minute de retard. */
-	async function current(id: string): Promise<Task> {
-		const task = await store.get(id);
-		if (!task) {
-			cache.remove(id);
-			throw new TaskGoneError('tâche disparue');
-		}
-		return task;
+		return { task: latest, entry: { ...entry, target: task.id, result: 'success' } };
 	}
 
 	/** Sans effet, rien n'est mis au cache : la tâche relue peut déjà être dépassée. */

@@ -29,13 +29,13 @@ describe('tâches terminées', () => {
 	it('appelle seen puis forget une seule fois par passage, depuis Notion', async () => {
 		const h = await loaded(task('a'));
 		h.store.edit('a', { status: 'Terminée' });
-		await h.cache.refresh(h.wait(1));
-		await h.cache.refresh(h.wait(1));
+		await h.later();
+		await h.later();
 		await h.cache.load();
 		await settle();
 		expect(h.completions.seen).toHaveBeenCalledTimes(1);
 		h.store.edit('a', { status: 'En cours' });
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await h.cache.load();
 		await settle();
 		expect(h.completions.forget).toHaveBeenCalledTimes(1);
@@ -67,7 +67,7 @@ describe('tâches terminées', () => {
 		expect(h.cache.get('a')?.status).toBe('Terminée');
 		expect(h.warn).toHaveBeenCalledTimes(1);
 		h.store.fail('listChangedSince', down());
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await settle();
 		// L'oubli d'abord : la date du premier passage ne reste pas.
 		await expect(h.completions.dueBefore('2026-12-02')).resolves.toEqual([]);
@@ -80,7 +80,7 @@ describe('tâches terminées', () => {
 		await h.cache.load();
 		await settle();
 		await expect(h.completions.dueBefore('2027-01-01')).resolves.toEqual(['b']);
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await settle();
 		await expect(h.completions.dueBefore('2027-01-01')).resolves.toEqual(['a', 'b']);
 	});
@@ -98,7 +98,7 @@ describe('tâches terminées', () => {
 		}
 		forget.mockReset().mockResolvedValue(undefined);
 		seen.mockReset().mockResolvedValue(undefined);
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await settle();
 		expect(forget).toHaveBeenCalledExactlyOnceWith('a');
 		expect(seen).not.toHaveBeenCalled();
@@ -162,7 +162,7 @@ describe('réconciliation à chaque chargement complet', () => {
 	it('réconcilie aussi les chargements suivants, pas la lecture par minute', async () => {
 		const h = await loaded();
 		await h.completions.seen('a', OLD);
-		await h.cache.refresh(h.wait(1));
+		await h.later();
 		await settle();
 		await expect(h.completions.dueBefore(LATE)).resolves.toEqual(['a']);
 		await h.cache.load();
@@ -220,7 +220,7 @@ describe('réconciliation à chaque chargement complet', () => {
 			await settle();
 			expect(h.cache.stale).toBe(false);
 			expect(h.warn).toHaveBeenCalledTimes(1);
-			await h.cache.refresh(h.wait(1));
+			await h.later();
 			await settle();
 			await expect(h.completions.dueBefore(LATE)).resolves.toEqual([]);
 		}

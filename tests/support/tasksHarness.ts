@@ -40,5 +40,10 @@ export function createTasksHarness(initial: readonly Task[] = []) {
 		clock.now = new Date(clock.now.getTime() + minutes * 60_000);
 		return clock.now;
 	};
-	return { clock, wait, store, completions, warn, entries, audit, cache, service, changes };
+	/** Une minute plus tard, une lecture des changements. */
+	const later = (): Promise<void> => {
+		wait(1);
+		return cache.refresh();
+	};
+	return { clock, wait, later, store, completions, warn, entries, audit, cache, service, changes };
 }

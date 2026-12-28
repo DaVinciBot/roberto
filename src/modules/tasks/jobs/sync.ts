@@ -34,7 +34,7 @@ export function createSyncJob({ cache }: { readonly cache: TaskCache }): {
 				return;
 			}
 		}
-		await cache.refresh(now);
+		await cache.refresh();
 	}
 
 	const job = defineJob({
