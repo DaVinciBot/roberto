@@ -1,4 +1,4 @@
-/* `/taches` : la liste privée des tâches, filtrée. */
+/* `/taches` : la liste privée des tâches, les miennes ou, avec un filtre, celles de tous. */
 
 import type {
 	AutocompleteInteraction,
@@ -49,11 +49,16 @@ async function execute(
 		return;
 	}
 	const status = STATUSES.find((one) => one === options.getString('statut'));
+	const overdue = options.getBoolean('en-retard') ?? false;
+	// Un filtre sans `personne` vaut pour tout le monde, non assignées comprises : sinon le
+	// bureau ne verrait nulle part une tâche sans assigné ni pôle.
+	const filtered = poleId !== null || status !== undefined || overdue;
+	const person = options.getUser('personne')?.id ?? (filtered ? undefined : user.id);
 	const filters: Filters = {
-		person: options.getUser('personne')?.id ?? user.id,
+		...(person !== undefined && { person }),
 		...(poleId !== null && { poleId }),
 		...(status && { status }),
-		overdue: options.getBoolean('en-retard') ?? false
+		overdue
 	};
 	await replyList(deps, interaction, filters, t);
 }

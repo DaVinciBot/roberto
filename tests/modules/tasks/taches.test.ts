@@ -41,8 +41,6 @@ describe('/taches', () => {
 	it('combine les filtres', async () => {
 		const h = await createConsultHarness({ tasks: TASKS });
 
-		expect(offered(last(await h.list({ pole: POLE.id })))).toEqual(['a']);
-		expect(offered(last(await h.list({ enRetard: true })))).toEqual(['b']);
 		expect(offered(last(await h.list({ enRetard: true, pole: POLE.id })))).toEqual([]);
 		expect(offered(last(await h.list({ personne: OTHER })))).toEqual(['d']);
 		expect(offered(last(await h.list({ personne: OTHER, pole: OTHER_POLE.id })))).toEqual([]);
@@ -50,9 +48,41 @@ describe('/taches', () => {
 		expect(offered(done)).toEqual(['c']);
 		expect(text(done)).toContain('archivées');
 		const open = last(await h.list({ statut: 'Pas commencée' }));
-		expect(offered(open)).toEqual(['b', 'a']);
+		expect(offered(open)).toEqual(['b', 'a', 'd', 'e']);
 		expect(text(open)).not.toContain('archivées');
 		expect(text(last(await h.list({ statut: 'Archivée' })))).toContain('seulement dans Notion');
+	});
+
+	it('avec `pole`, `statut` ou `en-retard`, montre les tâches de tout le monde', async () => {
+		const h = await createConsultHarness({ tasks: TASKS });
+
+		const pole = last(await h.list({ pole: POLE.id }));
+		expect(offered(pole)).toEqual(['a', 'd', 'e']);
+		expect(pole.embeds[0]?.title).toBe('Tâches : 3');
+		expect(text(pole)).toContain('non assignée');
+		expect(text(pole)).not.toContain('Personne :');
+		expect(offered(last(await h.list({ enRetard: true })))).toEqual(['b']);
+		expect(offered(last(await h.list({ statut: 'Terminée' })))).toEqual(['c']);
+		// `en-retard:False` ne filtre rien : ce sont mes tâches.
+		expect(offered(last(await h.list({ enRetard: false })))).toEqual(['b', 'a']);
+	});
+
+	it("montre la liste de tous à qui n'a pas de compte associé", async () => {
+		const h = await createConsultHarness({ tasks: TASKS, linked: false });
+		const sent = last(await h.list({ pole: POLE.id }));
+		expect(sent.content).toBe('');
+		expect(offered(sent)).toEqual(['a', 'd', 'e']);
+	});
+
+	it('garde la liste de tous en changeant de page', async () => {
+		const tasks = Array.from({ length: 30 }, (_, index) =>
+			task(`t${String(index).padStart(2, '0')}`, { poleIds: [POLE.id] })
+		);
+		const h = await createConsultHarness({ tasks });
+		const first = last(await h.list({ pole: POLE.id }));
+		const second = last(await h.click(idOf(first, 'tasks:page:1:')));
+		expect(second.embeds[0]?.title).toBe('Tâches : 30');
+		expect(offered(second)).toHaveLength(5);
 	});
 
 	it("dit qu'il n'y a rien, sans menu", async () => {

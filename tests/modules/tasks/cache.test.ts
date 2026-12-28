@@ -131,6 +131,67 @@ describe('panne', () => {
 	});
 });
 
+describe('alerte des lectures en échec', () => {
+	const refused = () => new DataError('titre confidentiel', 'unauthorized');
+	const timedOut = () => new TransientError('titre confidentiel', 'timeout');
+
+	async function loaded() {
+		const h = createTasksHarness([task('a')]);
+		await h.cache.load();
+		return h;
+	}
+	type Harness = Awaited<ReturnType<typeof loaded>>;
+
+	async function failing(h: Harness, error: Error) {
+		h.store.fail('listChangedSince', error);
+		await h.later();
+	}
+	const alerted = (h: Harness) => h.alert.mock.calls.map(([input]) => input);
+
+	it('alerte une fois par panne, avec la référence du journal et sans contenu', async () => {
+		const h = await loaded();
+		await failing(h, timedOut());
+		await failing(h, timedOut());
+
+		expect(alerted(h)).toEqual([expect.objectContaining({ source: 'tasks/lecture' })]);
+		const [first] = alerted(h);
+		const logged = { name: 'TransientError', code: 'timeout' };
+		expect(h.warn.mock.calls).toEqual([
+			[{ reference: first?.reference, err: logged }, 'tâches : lecture de Notion en échec']
+		]);
+		expect(JSON.stringify(h.warn.mock.calls)).not.toContain('confidentiel');
+	});
+
+	it("alerte de nouveau quand la sorte d'erreur change, une fois par sorte", async () => {
+		const h = await loaded();
+		for (const error of [timedOut(), refused(), timedOut(), refused()]) {
+			await failing(h, error);
+		}
+		expect(alerted(h).map(({ error }) => (error as DataError).code)).toEqual([
+			'timeout',
+			'unauthorized'
+		]);
+	});
+
+	it('journalise la fin de la panne, puis alerte pour la suivante', async () => {
+		const h = await loaded();
+		await failing(h, refused());
+		expect(h.info).not.toHaveBeenCalled();
+		await h.later();
+		await h.later();
+		expect(h.info.mock.calls).toEqual([['tâches : lecture de Notion rétablie']]);
+		await failing(h, refused());
+		expect(h.alert).toHaveBeenCalledTimes(2);
+	});
+
+	it('laisse le premier chargement au démarrage, qui alerte déjà', async () => {
+		const h = createTasksHarness();
+		h.store.fail('listAll', timedOut());
+		await expect(h.cache.load()).rejects.toThrow(TransientError);
+		expect(h.alert).not.toHaveBeenCalled();
+	});
+});
+
 describe('état des lectures annoncé', () => {
 	async function watched() {
 		const h = await loaded(task('a'));

@@ -1,6 +1,7 @@
 /* Le cache et les actions des tâches, branchés sur des doubles en mémoire. */
 
 import { vi } from 'vitest';
+import type { Alerter } from '../../src/core/alerter.js';
 import type { AuditEntry, AuditLog } from '../../src/core/audit.js';
 import type { Logger } from '../../src/core/logger.js';
 import { createTaskCache } from '../../src/modules/tasks/cache.js';
@@ -21,7 +22,9 @@ export function createTasksHarness(initial: readonly Task[] = []) {
 		dueBefore: vi.fn(repository.completions.dueBefore)
 	};
 	const warn = vi.fn();
-	const logger = { warn, info: vi.fn(), error: vi.fn(), debug: vi.fn() } as unknown as Logger;
+	const info = vi.fn();
+	const logger = { warn, info, error: vi.fn(), debug: vi.fn() } as unknown as Logger;
+	const alert = vi.fn<Alerter['alert']>(() => Promise.resolve());
 	const entries: AuditEntry[] = [];
 	const audit: AuditLog = {
 		record: (entry) => {
@@ -29,7 +32,7 @@ export function createTasksHarness(initial: readonly Task[] = []) {
 			return Promise.resolve();
 		}
 	};
-	const cache = createTaskCache({ store, completions, now, logger });
+	const cache = createTaskCache({ store, completions, now, logger, alerter: { alert } });
 	const service = createTaskService({ store, cache, audit, logger });
 	const changes: string[][] = [];
 	cache.onChange((poleIds) => {
@@ -45,5 +48,19 @@ export function createTasksHarness(initial: readonly Task[] = []) {
 		wait(1);
 		return cache.refresh();
 	};
-	return { clock, wait, later, store, completions, warn, entries, audit, cache, service, changes };
+	return {
+		clock,
+		wait,
+		later,
+		store,
+		completions,
+		warn,
+		info,
+		alert,
+		entries,
+		audit,
+		cache,
+		service,
+		changes
+	};
 }

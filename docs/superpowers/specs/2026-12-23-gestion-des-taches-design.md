@@ -88,7 +88,9 @@ n'est pas copié.
 - Le tableau ne mentionne personne au sens de Discord : aucune notification. L'épingler se fait à la main.
 - S'il est supprimé, Roberto le republie à la mise à jour suivante. Si le salon n'existe plus, le tableau est retiré.
 
-`/taches` montre en privé ses propres tâches ouvertes. Options : `personne`, `pole`, `statut`, `en-retard`.
+`/taches` montre en privé, sans option, ses propres tâches ouvertes. Options : `personne`, `pole`, `statut`, `en-retard`.
+Avec `pole`, `statut` ou `en-retard`, ce sont les tâches de tout le monde, non assignées comprises ; `personne` limite
+toujours à cette personne.
 
 ### Agir sur une tâche
 

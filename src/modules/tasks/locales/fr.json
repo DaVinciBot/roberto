@@ -125,7 +125,7 @@
 	},
 	"taches": {
 		"description": "Lister des tâches",
-		"personne": "Les tâches de cette personne (par défaut : toi)",
+		"personne": "Seulement cette personne (sans aucune option : toi ; avec un filtre : tout le monde)",
 		"pole": "Seulement ce pôle",
 		"statut": "Ce statut (par défaut : les tâches ouvertes)",
 		"enRetard": "Seulement les tâches en retard"

@@ -51,8 +51,6 @@ Le détail est dans [`docs/exploitation.md`](docs/exploitation.md).
 
 - [x] Gestion des tâches, reliée à Notion : écrite ([guide du bureau](docs/guide-bureau.md))
 - [ ] La mettre en service (section 3)
-- [ ] Revoir `/taches` : sans `personne`, une tâche sans assigné ni pôle n'apparaît nulle part dans Discord
-- [ ] Alerter quand Notion refuse les lectures en marche (jeton révoqué, champ renommé)
 
 ### Après la v1, sans ordre
 

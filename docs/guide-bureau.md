@@ -52,10 +52,10 @@ Une date passée est refusée. L'heure est celle de Paris.
 
 - **Le tableau** d'un pôle est un message tenu à jour dans un salon, avec « Nouvelle tâche », « Ouvrir une tâche » et « Mes
   tâches ». Il montre 20 tâches au plus, les plus en retard d'abord. Épingle-le à la main.
-- **`/taches`** : tes tâches ouvertes. Options : `personne`, `pole`, `statut`, `en-retard`. Sans `personne`, ce sont
-  toujours **les tiennes**, même avec `pole` ou `en-retard`.
+- **`/taches`** : sans option, tes tâches ouvertes. Avec `pole`, `statut` ou `en-retard`, les tâches **de tout le monde**,
+  non assignées comprises. Ajoute `personne` pour ne voir que les siennes (les tiennes si tu te choisis).
 
-Une tâche sans pôle n'apparaît sur aucun tableau.
+Une tâche sans pôle n'apparaît sur aucun tableau : tu la trouves avec `/taches`.
 
 Pour installer ou retirer un tableau : `/tableau installer pole:… salon:…` et `/tableau retirer pole:…`. Le salon doit être
 dans une catégorie autorisée et visible par le bureau.
@@ -76,15 +76,19 @@ Ouvre sa fiche (par `/taches`, un tableau ou « Ouvrir » après la création) :
 **Ils sont coupés tant que le bureau ne les a pas activés** : `/rappels bureau actif:True`.
 
 Une fois activés, par défaut : un message privé à 9 h, la veille et le jour de l'échéance, puis chaque lundi tant que la
-tâche est en retard. Au plus **un rappel par jour** et par endroit, à l'heure choisie (ou un peu après, si une tâche
-apparaît ensuite). Quand quelqu'un d'autre te confie une tâche depuis Discord, tu reçois aussi un message tout de suite.
+tâche est en retard. Au plus **un rappel par jour** et par endroit, à l'heure choisie. Une tâche ajoutée ou redatée après
+l'heure du rappel n'en a pas ce jour-là : elle suit les rappels des jours suivants. Quand quelqu'un d'autre te confie une
+tâche depuis Discord, tu reçois aussi un message tout de suite.
+
+Une tâche sans tableau est toujours rappelée en message privé. Si Notion est en panne, le rappel attend, puis part au bout
+de deux heures environ avec l'heure des données.
 
 - `/rappels moi` sans option montre tes réglages ; `/rappels bureau` sans option, ceux du bureau.
 - Options : `actif`, `heure` (0 à 23), `avant` (par exemple `7,1,0`), `retard` (par exemple `lundi,jeudi`), `destination`
   (message privé, salon du pôle, les deux), `assignation`. `avant` et `retard` acceptent `jamais`.
 - `/rappels moi reinitialiser:True` revient aux réglages du bureau ; `/rappels moi actif:False` coupe tout pour toi.
-- **Messages privés fermés** : tu ne reçois rien en privé, et Roberto le signale une fois dans le salon du pôle. Autorise
-  les messages privés du serveur, ou choisis `destination:Salon du pôle`.
+- **Messages privés fermés** : tu ne reçois rien en privé, et Roberto le signale une fois dans le salon du pôle, s'il a un
+  tableau. Autorise les messages privés du serveur, ou choisis `destination:Salon du pôle`.
 
 ## Qui voit quoi
 

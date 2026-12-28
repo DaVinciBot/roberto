@@ -79,7 +79,13 @@ function createServices(config: TasksConfig, deps: TasksDeps) {
 		// Noms et mentions des tableaux changent ; la réponse ne les attend pas.
 		changed: () => void boards.refreshAll()
 	});
-	const cache = createTaskCache({ store, completions: repository.completions, now, logger });
+	const cache = createTaskCache({
+		store,
+		completions: repository.completions,
+		now,
+		logger,
+		alerter: deps.alerter
+	});
 	const boards = createBoards({
 		...deps,
 		repository: repository.boards,

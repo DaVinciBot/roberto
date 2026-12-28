@@ -128,8 +128,10 @@ describe('Notion en panne puis rétabli', () => {
 		expect(world.boardText()).toContain(EXISTING);
 
 		world.notion.down(OUTAGE);
-		await world.minutes();
+		await world.minutes(3);
 		expect(world.boardText()).toContain('Notion ne répond pas : données du');
+		expect(world.alerts()).toHaveLength(1);
+		expect(world.alerts()[0]).toContain('tasks/lecture');
 		const list = await world.slash(ADA.discordId, 'taches');
 		expect(JSON.stringify(last(list))).toContain(EXISTING);
 		expect(JSON.stringify(last(list))).toContain('Notion ne répond pas');
@@ -173,7 +175,9 @@ describe('Notion en panne puis rétabli', () => {
 		world.notion.down();
 		await world.minutes(3);
 		expect(world.inbox(ADA.discordId)).toHaveLength(1);
-		expect(world.alerts()).toEqual([]);
+		// Une alerte par panne de lecture, et aucune autre.
+		expect(world.alerts()).toHaveLength(2);
+		expect(world.alerts().every((alert) => alert.includes('tasks/lecture'))).toBe(true);
 		world.expectNoContent(contents);
 	});
 });

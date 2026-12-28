@@ -3,7 +3,9 @@
  * ou retirée pendant une lecture garde son état, plus récent que la réponse.
  */
 
+import type { Alerter } from '../../core/alerter.js';
 import { DataError, describeError, TransientError } from '../../core/errors.js';
+import { newReference } from '../../core/reference.js';
 import { createCompletionLog, type CompletionDeps } from './completionLog.js';
 import { sameTask } from './domain/changes.js';
 import type { Task } from './domain/task.js';
@@ -41,7 +43,7 @@ export interface TaskCache {
 	onStaleChange(listener: () => void): void;
 }
 
-type CacheDeps = CompletionDeps & { readonly store: TaskStore };
+type CacheDeps = CompletionDeps & { readonly store: TaskStore; readonly alerter: Alerter };
 
 /** Applique une lecture réussie et note les pôles touchés. */
 type Commit = (changed: Set<string>) => void;
@@ -134,29 +136,60 @@ function createFetches({ deps: { store }, entries, snapshot, written }: ReadCont
 	return { fetchAll, fetchChanged };
 }
 
-/** L'état des lectures : périmé ou non, et une panne annoncée une seule fois. */
-function createOutage(logger: CacheDeps['logger'], snapshot: Snapshot) {
-	let reported = false;
+/**
+ * Au journal et aux mainteneurs, avec la même référence (ADR 0007), une fois par sorte
+ * d'erreur dans une panne ; puis sa fin, au journal.
+ */
+function createReport({ logger, alerter }: CacheDeps) {
+	const reported = new Set<string>();
+
+	return {
+		failed(error: unknown): void {
+			const described = describeError(error);
+			const kind = `${described.name}|${String(described.code)}`;
+			if (reported.has(kind)) {
+				return;
+			}
+			reported.add(kind);
+			const reference = newReference();
+			logger.warn({ reference, err: described }, 'tâches : lecture de Notion en échec');
+			// Sans l'attendre : la lecture suivante n'a pas à patienter.
+			void alerter.alert({ source: 'tasks/lecture', error, reference }).catch(() => undefined);
+		},
+		ended(): void {
+			if (reported.size > 0) {
+				reported.clear();
+				logger.info('tâches : lecture de Notion rétablie');
+			}
+		}
+	};
+}
+
+/** L'état des lectures : périmé ou non, et la panne signalée. */
+function createOutage(deps: CacheDeps, snapshot: Snapshot) {
+	const report = createReport(deps);
 	let loadFailing = false;
 
 	return {
 		/** Une lecture par minute réussie ne clôt pas la panne du chargement complet. */
 		succeeded: (full: boolean): void => {
 			loadFailing &&= !full;
-			reported &&= loadFailing;
+			if (!loadFailing) {
+				report.ended();
+			}
 			snapshot.stale = false;
 		},
-		/** Les erreurs de Notion sont gardées pour soi, sauf au premier chargement. */
+		/**
+		 * Les erreurs de Notion sont gardées pour soi, sauf au premier chargement : le
+		 * démarrage raté alerte déjà.
+		 */
 		failed: (error: unknown, full: boolean, mayReject: boolean): void => {
 			loadFailing ||= full;
 			snapshot.stale = true;
 			if (mayReject || !(error instanceof TransientError || error instanceof DataError)) {
 				throw error;
 			}
-			if (!reported) {
-				reported = true;
-				logger.warn({ err: describeError(error) }, 'tâches : lecture de Notion en échec');
-			}
+			report.failed(error);
 		}
 	};
 }
@@ -194,7 +227,7 @@ function createReads(context: ReadContext, announce: () => void) {
 	const { deps, entries, snapshot, written } = context;
 	const { fetchAll, fetchChanged } = createFetches(context);
 	let queue = Promise.resolve();
-	const { succeeded, failed } = createOutage(deps.logger, snapshot);
+	const { succeeded, failed } = createOutage(deps, snapshot);
 	/** `full` : un chargement complet ; `mayReject` : le premier. */
 	async function read(
 		startedAt: Date,
