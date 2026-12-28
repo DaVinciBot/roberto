@@ -190,42 +190,8 @@ function createActions({ server }: Outside, events: () => NodeJS.EventEmitter) {
 	return { slash, click, pick, submit, onMessage, card };
 }
 
-export async function createWorld(at: string) {
-	vi.setSystemTime(new Date(at));
-	const outside = createOutside();
-	let running = await boot(outside);
-	const actions = createActions(outside, () => running.discord.events);
-	const { notion, server, board, calls, database, webhook, logs, pole } = outside;
-
-	/** `count` minutes du planificateur. */
-	async function minutes(count = 1): Promise<void> {
-		for (let turn = 0; turn < count; turn += 1) {
-			await vi.advanceTimersByTimeAsync(60_000);
-			await settle();
-		}
-	}
-
-	/** Saute à cet instant, puis laisse passer les tâches planifiées. */
-	async function jumpTo(instant: string, count = 1): Promise<void> {
-		vi.setSystemTime(new Date(instant));
-		await minutes(count);
-	}
-
-	/** Les comptes, le tableau du pôle et les rappels, par les commandes du bureau. */
-	async function setUp(): Promise<void> {
-		for (const { discordId, notionId } of PEOPLE) {
-			await actions.slash(ADA.discordId, 'compte', {
-				sub: 'associer',
-				options: { membre: discordId, notion: notionId }
-			});
-		}
-		await actions.slash(ADA.discordId, 'tableau', {
-			sub: 'installer',
-			options: { pole: pole.id, salon: BOARD_CHANNEL }
-		});
-		await actions.slash(ADA.discordId, 'rappels', { sub: 'bureau', options: { actif: true } });
-	}
-
+/** Ce que le bot a laissé derrière lui : messages, alertes, audit et pages Notion. */
+function createTraces({ notion, server, board, calls, database, webhook, logs }: Outside) {
 	const audit = () =>
 		database.requests
 			.filter(({ url }) => url.pathname.endsWith('/audit_log'))
@@ -254,26 +220,63 @@ export async function createWorld(at: string) {
 		}
 	}
 
+	/** La tâche Notion de ce titre ; il n'y en a qu'une. */
+	function page(title: string) {
+		const found = [...notion.state.pages.values()].filter(({ values }) => values.Nom === title);
+		expect(found).toHaveLength(1);
+		return found[0] ?? expect.fail('page absente');
+	}
+
+	return { audit, alerts, boardText, inbox, expectNoContent, page };
+}
+
+/** `count` minutes du planificateur. */
+async function minutes(count = 1): Promise<void> {
+	for (let turn = 0; turn < count; turn += 1) {
+		await vi.advanceTimersByTimeAsync(60_000);
+		await settle();
+	}
+}
+
+/** Saute à cet instant, puis laisse passer les tâches planifiées. */
+async function jumpTo(instant: string, count = 1): Promise<void> {
+	vi.setSystemTime(new Date(instant));
+	await minutes(count);
+}
+
+export async function createWorld(at: string) {
+	vi.setSystemTime(new Date(at));
+	const outside = createOutside();
+	let running = await boot(outside);
+	const actions = createActions(outside, () => running.discord.events);
+	const { notion, server, board, logs, pole } = outside;
+
+	/** Les comptes, le tableau du pôle et les rappels, par les commandes du bureau. */
+	async function setUp(): Promise<void> {
+		for (const { discordId, notionId } of PEOPLE) {
+			await actions.slash(ADA.discordId, 'compte', {
+				sub: 'associer',
+				options: { membre: discordId, notion: notionId }
+			});
+		}
+		await actions.slash(ADA.discordId, 'tableau', {
+			sub: 'installer',
+			options: { pole: pole.id, salon: BOARD_CHANNEL }
+		});
+		await actions.slash(ADA.discordId, 'rappels', { sub: 'bureau', options: { actif: true } });
+	}
+
 	return {
 		...actions,
+		...createTraces(outside),
 		notion,
 		server,
+		board,
 		pole,
 		minutes,
 		jumpTo,
 		setUp,
-		audit,
-		alerts,
-		boardText,
-		inbox,
 		logs,
-		expectNoContent,
-		/** La tâche Notion de ce titre ; il n'y en a qu'une. */
-		page(title: string) {
-			const found = [...notion.state.pages.values()].filter(({ values }) => values.Nom === title);
-			expect(found).toHaveLength(1);
-			return found[0] ?? expect.fail('page absente');
-		},
 		shownModal,
 		get app() {
 			return running.app;
