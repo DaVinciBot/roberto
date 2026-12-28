@@ -4,6 +4,10 @@ allowBuilds:
 # pnpm 11 ne lit plus ce réglage dans `.npmrc`.
 engineStrict: true
 
+# Paquet interne, dispensé du délai imposé aux versions tout juste publiées.
+minimumReleaseAgeExclude:
+  - '@davincibot/database-types@4.13.0'
+
 # Une seule version des types de Node, y compris pour les dépendances transitives :
 # celle de la version exécutée en production.
 overrides:

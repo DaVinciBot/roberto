@@ -31,8 +31,8 @@
 Le détail est dans [`docs/exploitation.md`](docs/exploitation.md).
 
 - [ ] Essayer le bot sur un serveur de test : démarrage, `/health`, arrêt, alerte
-- [ ] PR dans `Supabased` : schéma `roberto`, droits, types
-- [ ] Publier les types, puis les utiliser à la place de `src/adapters/supabase/database.ts`
+- [x] PR dans `Supabased` : schéma `roberto`, droits, types
+- [x] Publier les types, puis les utiliser dans `src/adapters/supabase/database.ts`
 - [ ] PR vers `staging` : CI, conteneur et analyse au vert
 - [ ] GitHub : secrets, environnements, branche `staging`, protection des branches, accès à l'image
 - [ ] Sous-domaines, règles Caddy et réglage de `journald` sur le VPS

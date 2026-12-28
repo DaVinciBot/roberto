@@ -13,15 +13,12 @@ Il faut :
 - pnpm, à la version du champ `packageManager` de [`package.json`](package.json). Node 26 ne la fournit pas :
   `npm install --global pnpm@11.5.2`.
 
-Puis :
+Les types de la base viennent du paquet privé `@davincibot/database-types`. Définis la variable d'environnement
+`NPM_TOKEN` avec un jeton GitHub qui a le droit `read:packages` : sans elle, l'installation échoue. Puis :
 
 ```bash
 pnpm install --frozen-lockfile
 ```
-
-pnpm affiche `Failed to replace env in config: ${NPM_TOKEN}`. **C'est sans conséquence aujourd'hui** : `.npmrc` prévoit un
-jeton pour les paquets privés `@davincibot`, et le projet n'en installe encore aucun. Le jour où ce sera le cas, il faudra
-définir `NPM_TOKEN` avec un jeton GitHub qui a le droit `read:packages`.
 
 ## 2. Préparer un Discord de test
 

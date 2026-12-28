@@ -67,7 +67,7 @@ describe('createAlertStore', () => {
 	});
 });
 
-describe('types provisoires', () => {
+describe('types des tables', () => {
 	it('refusent de modifier une ligne, les tables étant en ajout seul', () => {
 		// Jamais appelée : seule la vérification des types compte.
 		const forbidden = (client: RobertoClient) => [

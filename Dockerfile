@@ -23,8 +23,8 @@ FROM base AS deps-prod
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 
-# Le jeton n'existe que le temps de ce RUN. Sans lui, la construction passe
-# tant qu'aucun paquet privé n'est installé.
+# Le jeton n'existe que le temps de ce RUN. L'étape de compilation en a besoin
+# pour installer le paquet privé des types de la base.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 	--mount=type=secret,id=npm_token,env=NPM_TOKEN \
 	pnpm install --frozen-lockfile --prod --ignore-scripts
