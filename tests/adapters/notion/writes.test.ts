@@ -93,7 +93,10 @@ describe('create, page créée mais illisible', () => {
 		const error: unknown = await store.create(task).catch((thrown: unknown) => thrown);
 
 		expect(error).toBeInstanceOf(DataError);
-		expect(error).toMatchObject({ code: 'created_unreadable' });
+		const [pageId] = notion.state.pages.keys();
+		expect(error).toMatchObject({ code: 'created_unreadable', pageId });
+		// La cause dit si la relecture a seulement manqué de réponse.
+		expect(error).toHaveProperty('cause', expect.any(Error));
 		expect(notion.state.pages.size).toBe(1);
 	});
 });

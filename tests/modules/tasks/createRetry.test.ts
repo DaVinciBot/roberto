@@ -1,13 +1,17 @@
 /* La saisie rendue : ce que la création fait quand elle n'aboutit pas. */
 
 import { describe, expect, it } from 'vitest';
-import { DataError } from '../../../src/core/errors.js';
+import { createAlerter } from '../../../src/adapters/alerts.js';
+import type { Alerter } from '../../../src/core/alerter.js';
+import { DataError, TransientError } from '../../../src/core/errors.js';
+import { answering, captureLogger, recordingFetch } from '../../adapters/support.js';
 import { OTHER_POLE, POLE } from '../../support/boards.js';
 import {
 	BOARD_CHANNEL,
 	createCreateHarness,
 	idOf,
 	last,
+	OTHER,
 	PLAIN_CHANNEL,
 	prefilled,
 	shownModal
@@ -62,6 +66,63 @@ describe('« Réessayer »', () => {
 		expect(sent.content).toContain("n'est plus disponible");
 		expect(sent.content).not.toMatch(/envoyé|15 minutes|expiré/);
 		expect(h.created()).toEqual([]);
+	});
+});
+
+/** Branche le vrai alerteur par webhook sur le banc, et rend ce qui part sur le réseau. */
+function webhook(h: Harness) {
+	const { fetch, requests } = recordingFetch(answering(204));
+	const alerter = createAlerter('https://discord.example.test/api/webhooks/1/jeton', {
+		store: { save: () => Promise.resolve() },
+		logger: captureLogger().logger,
+		fetch,
+		now: () => h.clock.now
+	});
+	h.alert.mockImplementation((...args: unknown[]) =>
+		alerter.alert(args[0] as Parameters<Alerter['alert']>[0])
+	);
+	return () => requests.map(({ body }) => (body as { content: string }).content);
+}
+
+/** Ce que lève le stockage quand la page existe mais ne se relit pas. */
+const unreadable = (cause: Error): DataError =>
+	Object.assign(new DataError('TITRE-SECRET', 'created_unreadable'), { pageId: 'page-7', cause });
+
+describe('alerte', () => {
+	it('prévient une fois du refus, sans titre ni nom', async () => {
+		const h = await createCreateHarness();
+		const sent = webhook(h);
+		h.store.fail('create', new DataError('TITRE-SECRET MEMBRE-SECRET', 'validation_error'));
+		await h.slash({ titre: 'TITRE-SECRET', assigne: OTHER });
+
+		expect(sent()).toHaveLength(1);
+		expect(sent()[0]).toMatch(
+			/Source : `tasks\/create`\nErreur : `DataError`\nCode : `validation_error`\nRéférence : `\w+`$/
+		);
+		expect(sent()[0]).not.toMatch(/SECRET|Ada|Trésorerie/);
+	});
+
+	it("prévient aussi d'une tâche créée mais illisible", async () => {
+		const h = await createCreateHarness();
+		const sent = webhook(h);
+		h.store.fail('create', unreadable(new DataError('illisible', 'unreadable_page')));
+		await h.slash({ titre: 'TITRE-SECRET' });
+
+		expect(sent()).toHaveLength(1);
+		expect(sent()[0]).toContain('created_unreadable');
+		expect(sent()[0]).not.toContain('SECRET');
+	});
+
+	it("se tait quand la relecture n'a manqué que de réponse, comme un Notion muet", async () => {
+		const h = await createCreateHarness();
+		const sent = webhook(h);
+		h.store.fail('create', unreadable(new TransientError('Notion indisponible')));
+		const reply = last(await h.slash({ titre: 'Titre' }));
+		h.store.fail('create', new TransientError('Notion indisponible'));
+		await h.slash({ titre: 'Titre' });
+
+		expect(reply.content).toContain('La tâche est créée');
+		expect(sent()).toEqual([]);
 	});
 });
 

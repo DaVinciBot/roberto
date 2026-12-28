@@ -128,7 +128,7 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 	const { store, logger, bureauRoleId } = deps;
 	const services = createServices(config, deps);
 	const { accounts, cache, boards } = services;
-	const shared = { ...services, logger, now: deps.now };
+	const shared = { ...services, alerter: deps.alerter, logger, now: deps.now };
 	const creation = createCreation(shared);
 	const consultation = createConsultation({ ...shared, store });
 	const allowedCategoryIds = config.boardCategoryIds;

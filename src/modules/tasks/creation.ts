@@ -15,21 +15,19 @@ import {
 	type MessageContextMenuCommandInteraction,
 	type ModalSubmitInteraction
 } from 'discord.js';
+import type { Alerter } from '../../core/alerter.js';
 import { DataError, describeError, TransientError } from '../../core/errors.js';
 import type { Translate, TranslationKey } from '../../core/i18n.js';
 import type { Logger } from '../../core/logger.js';
-import { replyPrivately } from '../../discord/replies.js';
+import { replyPrivately, reportFailure } from '../../discord/replies.js';
 import type { Accounts } from './accounts.js';
 import type { Boards } from './boards.js';
 import type { TaskCache } from './cache.js';
 import { dayOf } from './domain/dates.js';
 import { checkDraft, type Checked, type Draft, type Drafts } from './drafts.js';
-import type { TaskService } from './service.js';
+import { CREATED_UNREADABLE, type TaskService } from './service.js';
 import { confirmation } from './views/confirmation.js';
 import { createForm } from './views/forms.js';
-
-/** Le code de la `DataError` de `TaskStore.create` quand la page existe malgré tout. */
-const CREATED_UNREADABLE = 'created_unreadable';
 
 export interface CreationDeps {
 	readonly service: TaskService;
@@ -37,6 +35,7 @@ export interface CreationDeps {
 	readonly accounts: Accounts;
 	readonly cache: Pick<TaskCache, 'get' | 'poles' | 'members'>;
 	readonly boards: Pick<Boards, 'poleOfChannel'>;
+	readonly alerter: Alerter;
 	readonly logger: Logger;
 	readonly now: () => Date;
 }
@@ -102,22 +101,27 @@ async function replyUncreated(
 	{ error, draft }: { error: unknown; draft: Draft },
 	t: Translate
 ): Promise<void> {
-	const { logger } = deps;
-	const err = describeError(error);
 	if (error instanceof TransientError) {
-		logger.warn({ err }, 'tâches : création sans réponse de Notion');
+		deps.logger.warn({ err: describeError(error) }, 'tâches : création sans réponse de Notion');
 		await replyWithRetry(deps, interaction, { text: t('tasks:create.noAnswer'), draft }, t);
 		return;
 	}
 	if (!(error instanceof DataError)) {
 		throw error;
 	}
-	logger.error({ err }, 'tâches : création en échec dans Notion');
-	if (error.code === CREATED_UNREADABLE) {
-		await replyPrivately(interaction, t('tasks:create.unreadable'));
+	const exists = error.code === CREATED_UNREADABLE;
+	const answer = (): Promise<void> =>
+		exists
+			? replyPrivately(interaction, t('tasks:create.unreadable'))
+			: replyWithRetry(deps, interaction, { text: t('tasks:create.refused'), draft }, t);
+	// Une relecture restée sans réponse n'est qu'une panne passagère : pas d'alerte.
+	if (exists && error.cause instanceof TransientError) {
+		deps.logger.warn({ err: describeError(error.cause) }, 'tâches : tâche créée non relue');
+		await answer();
 		return;
 	}
-	await replyWithRetry(deps, interaction, { text: t('tasks:create.refused'), draft }, t);
+	// Comme le routeur pour une erreur imprévue : journal et alerte, sans contenu.
+	await reportFailure(deps, { source: 'tasks/create', error }, answer);
 }
 
 /** L'interaction est déjà différée en privé. `note` complète la confirmation. */

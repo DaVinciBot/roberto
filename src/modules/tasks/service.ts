@@ -4,7 +4,7 @@
  */
 
 import type { AuditEntry, AuditLog } from '../../core/audit.js';
-import { describeError } from '../../core/errors.js';
+import { DataError, describeError } from '../../core/errors.js';
 import type { Logger } from '../../core/logger.js';
 import type { TaskCache } from './cache.js';
 import { effectiveChanges } from './domain/changes.js';
@@ -61,6 +61,18 @@ interface Write {
 	/** Les assignés d'avant, quand l'écriture les change. */
 	readonly assignedBefore: readonly string[] | undefined;
 	readonly run: () => Promise<Task>;
+}
+
+/** Le code de la `DataError` de `TaskStore.create` quand la page existe malgré tout. */
+export const CREATED_UNREADABLE = 'created_unreadable';
+
+/** Une écriture faite dont la relecture a échoué est une réussite, avec sa page. */
+function failureEntry(entry: Write['entry'], error: unknown): AuditEntry {
+	if (!(error instanceof DataError && error.code === CREATED_UNREADABLE)) {
+		return { ...entry, result: 'failure' };
+	}
+	const pageId = 'pageId' in error ? error.pageId : undefined;
+	return { ...entry, ...(typeof pageId === 'string' && { target: pageId }), result: 'success' };
 }
 
 /** Les noms des champs remplis, jamais leur valeur. */
@@ -130,7 +142,7 @@ function createWriter(deps: ServiceDeps) {
 		} catch (error) {
 			// Écriture ambiguë (TransientError mais appliquée) : la relecture la montrera,
 			// sans prévenir les nouveaux assignés.
-			return { error, entry: { ...entry, result: 'failure' } };
+			return { error, entry: failureEntry(entry, error) };
 		}
 		let latest = task;
 		try {

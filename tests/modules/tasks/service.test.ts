@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { TransientError } from '../../../src/core/errors.js';
+import { DataError, TransientError } from '../../../src/core/errors.js';
 import type { Task } from '../../../src/modules/tasks/domain/task.js';
 import { TaskGoneError } from '../../../src/modules/tasks/service.js';
 import { deferred, settle, task } from '../../support/memoryStore.js';
@@ -50,6 +50,25 @@ describe('créer', () => {
 		]);
 		expect(h.store.count('create')).toBe(1);
 		expect(h.cache.all()).toEqual([]);
+	});
+
+	it('audite une réussite, avec la page, quand seule la relecture a échoué', async () => {
+		const h = await loaded();
+		const error = Object.assign(new DataError('illisible', 'created_unreadable'), {
+			pageId: 'page-7'
+		});
+		h.store.fail('create', error);
+		const failed = h.service.create('42', { title: 'Secret', assigneeIds: [], poleIds: [] });
+		await expect(failed).rejects.toBe(error);
+		expect(h.entries).toEqual([
+			{
+				actorId: '42',
+				action: 'task.create',
+				target: 'page-7',
+				result: 'success',
+				details: { fields: ['title'] }
+			}
+		]);
 	});
 
 	it('une relecture partie avant ne fait pas disparaître la tâche créée', async () => {
