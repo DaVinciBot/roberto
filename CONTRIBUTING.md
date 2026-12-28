@@ -61,6 +61,10 @@ Le schéma `roberto` vient d'une migration du dépôt `Supabased`. Démarre la b
 **Sans accès à ce dépôt**, mets l'adresse ci-dessus et n'importe quel texte comme clé. Le bot démarre et fonctionne ;
 seules les alertes ne sont pas enregistrées en base (`alerte non transmise`, destination `supabase`).
 
+Les essais du dépôt des tâches sur la base locale sont ignorés sans `SUPABASE_TEST_URL` (adresse de l'API locale) et
+`SUPABASE_TEST_KEY` (sa clé secrète), à définir dans le terminal avant `pnpm test`. **Ils effacent les tables des
+tâches**, et refusent toute adresse qui n'est pas locale.
+
 ## 5. Lancer et arrêter
 
 ```bash
