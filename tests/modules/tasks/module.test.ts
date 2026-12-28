@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAlerter } from '../../../src/adapters/alerts.js';
-import { DataError } from '../../../src/core/errors.js';
+import { DataError, TransientError } from '../../../src/core/errors.js';
 import { syncCommands } from '../../../src/discord/sync.js';
 import { STATUSES } from '../../../src/modules/tasks/domain/task.js';
 import { createTasksModule } from '../../../src/modules/tasks/index.js';
 import { buildModules } from '../../../src/wiring.js';
 import { captureLogger } from '../../adapters/support.js';
 import { setup } from '../../support/app.js';
+import { createBoardsHarness, POLE } from '../../support/boards.js';
 import { createCompteHarness, MEMBERS } from '../../support/compteHarness.js';
 import {
 	BUREAU_ROLE_ID,
@@ -15,7 +16,7 @@ import {
 	fakeGuild
 } from '../../support/discord.js';
 import { createMemoryRepository } from '../../support/memoryRepository.js';
-import { createMemoryStore } from '../../support/memoryStore.js';
+import { createMemoryStore, settle, task } from '../../support/memoryStore.js';
 import { config, moduleDeps } from '../../support/modules.js';
 
 afterEach(() => {
@@ -229,6 +230,60 @@ describe('démarrage du module', () => {
 		expect(discord.destroy).not.toHaveBeenCalled();
 		expect(exit).not.toHaveBeenCalled();
 		await app.stop();
+	});
+});
+
+describe('démarrage repris', () => {
+	const down = () => new TransientError('panne');
+	type Harness = ReturnType<typeof createBoardsHarness>;
+
+	it.each([
+		['le schéma', (h: Harness) => void h.store.fail('checkSchema', down())],
+		[
+			'les comptes',
+			(h: Harness) => void vi.spyOn(h.repository.accounts, 'list').mockRejectedValueOnce(down())
+		],
+		['les tâches', (h: Harness) => void h.store.fail('listAll', down())],
+		['les pôles', (h: Harness) => void h.store.fail('listPoles', down())],
+		[
+			'les tableaux',
+			(h: Harness) => void vi.spyOn(h.repository.boards, 'list').mockRejectedValueOnce(down())
+		]
+	])('ne publie rien tant que %s ne se lisent pas, puis une seule fois', async (_, fail) => {
+		const h = createBoardsHarness({ tasks: [task('a', { poleIds: [POLE.id] })] });
+		const channel = h.add('5001');
+		channel.messages.set('1', { embed: {}, components: [], allowedMentions: undefined });
+		await h.repository.boards.save({ poleId: POLE.id, channelId: '5001', messageId: '1' });
+		fail(h);
+
+		await expect(h.start()).rejects.toThrow(TransientError);
+		await settle();
+		expect(channel.edit).not.toHaveBeenCalled();
+
+		await h.start();
+		expect(channel.edit).toHaveBeenCalledOnce();
+
+		// Les abonnements ne sont pas doublés : un changement, une publication.
+		h.store.edit('a', { title: 'Nouveau' });
+		await h.sync();
+		expect(channel.edit).toHaveBeenCalledTimes(2);
+		expect(channel.send).not.toHaveBeenCalled();
+	});
+
+	it("un démarrage qui finit après l'arrêt ne publie rien", async () => {
+		const h = createBoardsHarness();
+		const channel = h.add('5001');
+		await h.repository.boards.save({ poleId: POLE.id, channelId: '5001', messageId: '1' });
+		const gate = h.store.hold('listAll');
+		const started = h.start();
+		await settle();
+
+		await h.module.stop?.();
+		gate.release();
+		await started;
+
+		expect(channel.edit).not.toHaveBeenCalled();
+		expect(channel.send).not.toHaveBeenCalled();
 	});
 });
 

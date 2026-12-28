@@ -1,5 +1,5 @@
 /*
- * Trois parcours sur le bot entier (voir `support/journey.ts`). Chacun finit en vérifiant
+ * Les parcours sur le bot entier (voir `support/journey.ts`). Chacun finit en vérifiant
  * qu'aucun titre, description, message ou nom n'est sorti de Discord et de Notion.
  */
 
@@ -239,5 +239,51 @@ describe('redémarrage au milieu des rappels', () => {
 		expect(world.server.dm(CYD.discordId).attempts).toHaveLength(1);
 		expect(world.inbox(ADA.discordId)).toHaveLength(1);
 		world.expectNoContent(contents);
+	});
+});
+
+describe('redémarrage pendant une panne de Notion', () => {
+	const TITLE = 'Tamanoir : payer la facture';
+
+	it('reprend seul quand Notion revient : une alerte, un tableau, un rappel', async () => {
+		const world = await createWorld(MONDAY);
+		await world.setUp();
+		world.notion.addTask({
+			Nom: TITLE,
+			Assignés: [ADA.notionId],
+			Project: [world.pole.id],
+			Deadline: { start: '2026-12-28' }
+		});
+		await world.minutes();
+		expect(world.boardText()).toContain(TITLE);
+		world.board.edit.mockClear();
+
+		world.notion.down({ status: 503 });
+		await world.app.stop();
+		await world.restart();
+		await world.minutes(20);
+
+		const refused = await world.slash(ADA.discordId, 'taches');
+		expect(last(refused).content).toContain('Un service ne répond pas');
+		expect(world.alerts()).toHaveLength(1);
+		expect(world.alerts()[0]).toContain('Source : `module/tasks`');
+		expect(world.board.edit).not.toHaveBeenCalled();
+
+		// L'essai suivant vient 15 minutes au plus après le retour de Notion.
+		world.notion.down();
+		await world.minutes(15);
+		const list = await world.slash(ADA.discordId, 'taches');
+		expect(JSON.stringify(last(list))).toContain(TITLE);
+		expect(world.board.edit).toHaveBeenCalledOnce();
+		expect(world.board.messages.size).toBe(1);
+
+		// 9 h : le rappel du jour part, une fois.
+		await world.minutes(30);
+		expect(world.inbox(ADA.discordId)).toHaveLength(1);
+		expect(world.alerts()).toHaveLength(1);
+		expect(world.logs.output()).toContain('module démarré après un échec');
+		await world.app.stop();
+		expect(vi.getTimerCount()).toBe(0);
+		world.expectNoContent(['tamanoir']);
 	});
 });
