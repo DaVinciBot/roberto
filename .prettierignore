@@ -1,0 +1,7 @@
+dist/
+coverage/
+node_modules/
+.superpowers/
+pnpm-lock.yaml
+# Le Markdown est mis en forme par l'éditeur.
+*.md

@@ -1,0 +1,29 @@
+# Blocs à ajouter au Caddyfile du proxy, après création des enregistrements DNS,
+# puis `caddy validate` et `caddy reload`.
+#
+# Seul /health est exposé : le workflow de déploiement le sonde. Aucun journal
+# d'accès n'est activé.
+
+roberto.davincibot.fr {
+	header Strict-Transport-Security "max-age=31536000"
+
+	handle /health {
+		reverse_proxy roberto-prod:3000
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+roberto.staging.davincibot.fr {
+	header Strict-Transport-Security "max-age=31536000"
+
+	handle /health {
+		reverse_proxy roberto-staging:3000
+	}
+
+	handle {
+		respond 404
+	}
+}

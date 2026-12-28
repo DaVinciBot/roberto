@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [staging, main, 'release/**', 'hotfix/**']
+  pull_request:
+    branches: [staging, main, 'release/**', 'hotfix/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Quality
+    uses: DaVinciBot/shared-workflows/.github/workflows/ci.yml@v7.2.0
+    secrets:
+      PACKAGES_READ_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
+    with:
+      runner: '["ubuntu-latest"]'
+      pnpm_version: 11.5.2
+      node_version_file: .nvmrc
