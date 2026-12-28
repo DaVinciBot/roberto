@@ -6,20 +6,20 @@
 import {
 	ApplicationCommand,
 	Collection,
-	MessageFlags,
 	PermissionsBitField,
 	Status,
 	type ApplicationCommandDataResolvable,
 	type Client,
 	type Guild,
 	type Interaction,
-	type InteractionDeferReplyOptions,
-	type InteractionReplyOptions,
 	type TextChannel
 } from 'discord.js';
 import { EventEmitter } from 'node:events';
 import { vi } from 'vitest';
 import type { PermissionName } from '../../src/core/permissions.js';
+import { discordError, fakeResponses } from './discordResponses.js';
+
+export type { SentMessage } from './discordResponses.js';
 
 export const GUILD_ID = '1000';
 export const BUREAU_ROLE_ID = '2000';
@@ -39,70 +39,6 @@ export interface FakeInteractionOptions {
 	/** Remplace le membre, par exemple par la forme brute de l'API. */
 	readonly member?: unknown;
 	readonly options?: unknown;
-}
-
-/** Erreur à la manière de Discord : un code, et un message à ne jamais recopier. */
-function discordError(code: number): Error {
-	return Object.assign(new Error("Erreur de l'API Discord"), { name: 'DiscordAPIError', code });
-}
-
-/** Ce que les membres voient d'une réponse. */
-export interface SentMessage {
-	readonly content: string | undefined;
-	readonly private: boolean;
-}
-
-/** Réponses d'une interaction : comme Discord, elle ne se prend en charge qu'une fois. */
-function fakeResponses() {
-	const state = {
-		replied: false,
-		deferred: false,
-		responded: false,
-		ephemeral: null as boolean | null
-	};
-	const sent: SentMessage[] = [];
-	/** Visibilité de l'attente affichée par `deferReply`, tant que rien ne l'a remplacée. */
-	let placeholder: { private: boolean } | undefined;
-	const acknowledge = (change: Partial<typeof state>): Promise<void> => {
-		if (state.replied || state.deferred || state.responded) {
-			return Promise.reject(discordError(40060));
-		}
-		Object.assign(state, change);
-		return Promise.resolve();
-	};
-	const record = ({ content, flags }: InteractionReplyOptions, inherited = placeholder) => {
-		sent.push({ content, private: inherited?.private ?? flags === MessageFlags.Ephemeral });
-	};
-	return {
-		state,
-		sent,
-		reply: vi.fn(async (message: InteractionReplyOptions) => {
-			await acknowledge({ replied: true });
-			record(message);
-		}),
-		deferReply: vi.fn(async (options?: InteractionDeferReplyOptions) => {
-			const hidden = options?.flags === MessageFlags.Ephemeral;
-			await acknowledge({ deferred: true, ephemeral: hidden });
-			placeholder = { private: hidden };
-		}),
-		respond: vi.fn((_choices: unknown) => acknowledge({ responded: true })),
-		/** Le premier après `deferReply` remplace l'attente : Discord ignore alors `Ephemeral`. */
-		followUp: vi.fn((message: InteractionReplyOptions) => {
-			record(message);
-			placeholder = undefined;
-			state.replied = true;
-			return Promise.resolve();
-		}),
-		deleteReply: vi.fn(() => {
-			placeholder = undefined;
-			return Promise.resolve();
-		}),
-		/** Réponses qui modifient le message du composant : elles n'existent que pour lui. */
-		componentOnly: {
-			deferUpdate: vi.fn(() => acknowledge({ deferred: true })),
-			update: vi.fn((_message: unknown) => acknowledge({ replied: true }))
-		}
-	};
 }
 
 export function fakeInteraction(options: FakeInteractionOptions = {}) {
@@ -130,6 +66,10 @@ export function fakeInteraction(options: FakeInteractionOptions = {}) {
 		isAnySelectMenu: () => kind === 'menu',
 		isModalSubmit: () => kind === 'modal'
 	});
+	// Comme discord.js : ces deux sortes d'interaction n'ont pas de `showModal`.
+	if (kind === 'modal' || kind === 'autocomplete') {
+		Reflect.deleteProperty(interaction, 'showModal');
+	}
 	return {
 		interaction: interaction as unknown as Interaction,
 		sent,

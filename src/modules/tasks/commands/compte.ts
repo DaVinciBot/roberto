@@ -18,10 +18,7 @@ import {
 import { replyPrivately } from '../../../discord/replies.js';
 import type { Accounts } from '../accounts.js';
 import type { TaskCache } from '../cache.js';
-
-/** Limites de Discord pour les propositions. */
-const MAX_CHOICES = 25;
-const MAX_CHOICE_NAME = 100;
+import { namedChoices } from '../views/choices.js';
 
 interface CompteDeps {
 	readonly accounts: Accounts;
@@ -37,17 +34,6 @@ const escaped = (name: string): string =>
 		numberedList: true,
 		maskedLink: true
 	});
-
-/** Sans casse ni accents. */
-const folded = (text: string): string =>
-	text
-		.normalize('NFD')
-		.replace(/\p{Diacritic}/gu, '')
-		.toLowerCase();
-
-/** Coupé à la limite de Discord, sans laisser la moitié d'un caractère. */
-const choiceName = (name: string): string =>
-	name.slice(0, MAX_CHOICE_NAME).replace(/[\uD800-\uDBFF]$/, '');
 
 function build(builder: SlashCommandBuilder, t: Translate): void {
 	builder
@@ -158,14 +144,8 @@ async function execute(
 
 /** Les comptes Notion libres, depuis la mémoire : aucun appel réseau. */
 async function autocomplete(deps: CompteDeps, interaction: AutocompleteInteraction): Promise<void> {
-	const typed = folded(interaction.options.getFocused());
-	const choices = deps.cache
-		.members()
-		.filter(({ id, name }) => !deps.accounts.discordIdOf(id) && folded(name).includes(typed))
-		.sort((one, other) => one.name.localeCompare(other.name, 'fr'))
-		.slice(0, MAX_CHOICES)
-		.map(({ id, name }) => ({ name: choiceName(name) || id, value: id }));
-	await interaction.respond(choices);
+	const free = deps.cache.members().filter(({ id }) => !deps.accounts.discordIdOf(id));
+	await interaction.respond(namedChoices(free, interaction.options.getFocused()));
 }
 
 export function createCompteCommand(deps: CompteDeps): CommandDefinition {

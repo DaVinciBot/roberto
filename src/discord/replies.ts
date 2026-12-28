@@ -24,10 +24,12 @@ async function removePlaceholder(interaction: RepliableInteraction): Promise<voi
 
 export async function replyPrivately(
 	interaction: RepliableInteraction,
-	content: string
+	content: string,
+	components: NonNullable<InteractionReplyOptions['components']> = []
 ): Promise<void> {
 	const message: InteractionReplyOptions = {
 		content,
+		...(components.length > 0 && { components }),
 		flags: MessageFlags.Ephemeral,
 		allowedMentions: { parse: [] }
 	};

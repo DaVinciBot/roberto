@@ -44,6 +44,8 @@ export interface Drafts {
 	save(ownerId: string, draft: Draft): string;
 	/** Une seule fois, à son auteur, dans les 15 minutes. */
 	take(ownerId: string, key: string): Draft | undefined;
+	/** Comme `take`, sans consommer : rouvrir un formulaire ne doit rien perdre. */
+	read(ownerId: string, key: string): Draft | undefined;
 }
 
 interface Entry {
@@ -66,7 +68,14 @@ export function createDrafts({ now }: { readonly now: () => Date }): Drafts {
 		}
 	}
 
+	function read(ownerId: string, key: string): Draft | undefined {
+		purge();
+		const entry = entries.get(key);
+		return entry?.ownerId === ownerId ? entry.draft : undefined;
+	}
+
 	return {
+		read,
 		save(ownerId, draft) {
 			purge();
 			const owned = [...entries].filter(([, entry]) => entry.ownerId === ownerId);
@@ -78,13 +87,11 @@ export function createDrafts({ now }: { readonly now: () => Date }): Drafts {
 			return key;
 		},
 		take(ownerId, key) {
-			purge();
-			const entry = entries.get(key);
-			if (entry?.ownerId !== ownerId) {
-				return undefined;
+			const draft = read(ownerId, key);
+			if (draft) {
+				entries.delete(key);
 			}
-			entries.delete(key);
-			return entry.draft;
+			return draft;
 		}
 	};
 }

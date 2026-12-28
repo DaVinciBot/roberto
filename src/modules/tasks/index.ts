@@ -7,11 +7,20 @@ import { createAccounts } from './accounts.js';
 import { createBoards } from './boards.js';
 import { createTaskCache } from './cache.js';
 import { createCompteCommand } from './commands/compte.js';
+import { createFromMessageCommand } from './commands/creerDepuisMessage.js';
 import { createTableauCommand } from './commands/tableau.js';
+import { createTacheCommand } from './commands/tache.js';
+import type { CreationDeps } from './creation.js';
+import { createDrafts } from './drafts.js';
+import { createNewButton } from './interactions/buttons/new.js';
+import { createRetryButton } from './interactions/buttons/retry.js';
+import { createPoleMenu } from './interactions/menus/pole.js';
+import { createCreateModal } from './interactions/modals/create.js';
 import { createBoardsJob } from './jobs/boards.js';
 import { createSyncJob } from './jobs/sync.js';
 import fr from './locales/fr.json' with { type: 'json' };
 import type { TasksRepository } from './repository.js';
+import { createTaskService } from './service.js';
 import type { TaskStore } from './store.js';
 
 declare module '../../core/i18n.js' {
@@ -60,13 +69,30 @@ function createServices(config: TasksConfig, deps: TasksDeps) {
 	});
 	cache.onChange((poleIds) => void boards.refresh(poleIds));
 	cache.onStaleChange(() => void boards.refreshAll());
-	return { accounts, cache, boards };
+	const service = createTaskService({ store, cache, audit, logger });
+	const drafts = createDrafts({ now });
+	return { accounts, cache, boards, service, drafts };
+}
+
+/** Ce qui crée des tâches : commandes, bouton, formulaire et menu. */
+function createCreation(deps: CreationDeps) {
+	return {
+		commands: [createTacheCommand(deps), createFromMessageCommand(deps)],
+		components: [
+			createNewButton(deps),
+			createRetryButton(deps),
+			createCreateModal(deps),
+			createPoleMenu(deps)
+		]
+	};
 }
 
 /** Des identifiants de la configuration, le reste a déjà servi à `repository` et `store`. */
 export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleDefinition {
 	const { store, logger, bureauRoleId } = deps;
-	const { accounts, cache, boards } = createServices(config, deps);
+	const services = createServices(config, deps);
+	const { accounts, cache, boards } = services;
+	const creation = createCreation({ ...services, logger, now: deps.now });
 	const allowedCategoryIds = config.boardCategoryIds;
 
 	return {
@@ -74,9 +100,10 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 		locales: { fr },
 		commands: [
 			createCompteCommand({ accounts, cache, bureauRoleId }),
-			createTableauCommand({ boards, cache, allowedCategoryIds })
+			createTableauCommand({ boards, cache, allowedCategoryIds }),
+			...creation.commands
 		],
-		components: [],
+		components: creation.components,
 		jobs: [createSyncJob({ cache }).job, createBoardsJob({ boards, cache })],
 		async start(guild) {
 			const missing = await store.checkSchema();

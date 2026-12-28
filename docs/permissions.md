@@ -12,6 +12,7 @@ Il est toujours demandé par le client.
 
 - tasks / compte : Lire les rôles du membre à associer.
 - tasks / tableau : Lire la catégorie du salon et les droits du bureau et du bot.
+- tasks / Créer une tâche : Remplacer les mentions du titre par les noms des salons et des rôles.
 - tasks / tableaux : Retrouver les salons des tableaux.
 
 ## Permissions

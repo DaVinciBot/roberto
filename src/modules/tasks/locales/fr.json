@@ -84,5 +84,41 @@
 		"unknownPole": "Je ne connais pas ce pôle. Relance la commande et choisis-le dans la liste proposée.",
 		"removed": "Tableau du pôle {{pole}} retiré.",
 		"none": "Le pôle {{pole}} n'a pas de tableau : il n'y a rien à retirer."
+	},
+	"tache": {
+		"description": "Créer une tâche dans Notion",
+		"titre": "Le titre de la tâche",
+		"assigne": "Qui s'en occupe",
+		"echeance": "Demain, vendredi, 15/01 ou 2027-01-15",
+		"priorite": "La priorité",
+		"pole": "Le pôle (par défaut : celui du tableau de ce salon)"
+	},
+	"create": {
+		"done": "Tâche créée : {{title}}",
+		"due": "Échéance : {{date}}",
+		"noDue": "Échéance : aucune",
+		"assignees": "Assignés : {{names}}",
+		"nobody": "Assignés : personne",
+		"pole": "Pôle : {{names}}",
+		"noPole": "Pôle : aucun",
+		"priority": "Priorité : {{priority}}",
+		"noPriority": "Priorité : aucune",
+		"choosePole": "Choisir un pôle (facultatif)",
+		"morePoles": "D'autres pôles sont disponibles avec « Modifier ».",
+		"unknownGivenPole": "Je ne connais pas le pôle donné : la tâche est créée sans pôle.",
+		"open": "Ouvrir",
+		"modify": "Modifier",
+		"emptyTitle": "Il manque le titre de la tâche.",
+		"badDate": "Je ne comprends pas l'échéance, ou elle est passée. Écris par exemple : demain, vendredi, 15/01 ou 2027-01-15.",
+		"unlinked": "Sans compte Notion associé : {{members}}. Lance `/compte associer` pour chaque personne, ou retire-la des assignés.",
+		"kept": "Rien n'est créé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"noAnswer": "Notion ne répond pas. La tâche existe peut-être déjà : regarde avec `/taches` ou dans Notion avant de réessayer. Ta saisie est gardée 15 minutes.",
+		"retry": "Réessayer",
+		"gone": "Cette saisie n'est plus disponible : elle a déjà été envoyée, ou plus de 15 minutes ont passé. Si la tâche n'a pas été créée, recommence.",
+		"expiredForm": "Ce formulaire a expiré ou a déjà été envoyé : vérifie que la tâche n'existe pas. Ta saisie est gardée, mais ni le pôle ni le lien du message d'origine."
+	},
+	"pole": {
+		"gone": "Cette tâche n'existe plus.",
+		"unknown": "Ce pôle n'existe plus. Utilise « Modifier » pour en choisir un autre."
 	}
 }

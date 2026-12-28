@@ -20,27 +20,13 @@ import type { Boards, InstallResult } from '../boards.js';
 import type { TaskCache } from '../cache.js';
 import type { Named } from '../store.js';
 import { escapeText } from '../views/board.js';
-
-/** Limites de Discord pour les propositions. */
-const MAX_CHOICES = 25;
-const MAX_CHOICE_NAME = 100;
+import { namedChoices } from '../views/choices.js';
 
 interface TableauDeps {
 	readonly boards: Boards;
 	readonly cache: Pick<TaskCache, 'poles'>;
 	readonly allowedCategoryIds: readonly string[];
 }
-
-/** Sans casse ni accents. */
-const folded = (text: string): string =>
-	text
-		.normalize('NFD')
-		.replace(/\p{Diacritic}/gu, '')
-		.toLowerCase();
-
-/** Coupé à la limite de Discord, sans laisser la moitié d'un caractère. */
-const choiceName = (name: string): string =>
-	name.slice(0, MAX_CHOICE_NAME).replace(/[\uD800-\uDBFF]$/, '');
 
 function build(builder: SlashCommandBuilder, t: Translate): void {
 	builder
@@ -167,17 +153,10 @@ async function execute(
 
 /** Les pôles depuis la mémoire ; pour retirer, ceux qui ont un tableau. */
 async function autocomplete(deps: TableauDeps, interaction: AutocompleteInteraction) {
-	const typed = folded(interaction.options.getFocused());
 	const all = interaction.options.getSubcommand() === 'installer';
-	const offered = (pole: Named): boolean =>
-		(all || deps.boards.channelOfPole(pole.id) !== undefined) && folded(pole.name).includes(typed);
-	const choices = deps.cache
-		.poles()
-		.filter(offered)
-		.sort((one, other) => one.name.localeCompare(other.name, 'fr'))
-		.slice(0, MAX_CHOICES)
-		.map(({ id, name }) => ({ name: choiceName(name) || id, value: id }));
-	await interaction.respond(choices);
+	const offered = (pole: Named): boolean => all || deps.boards.channelOfPole(pole.id) !== undefined;
+	const poles = deps.cache.poles().filter(offered);
+	await interaction.respond(namedChoices(poles, interaction.options.getFocused()));
 }
 
 export function createTableauCommand(deps: TableauDeps): CommandDefinition {

@@ -59,7 +59,7 @@ describe('autocomplétion de /compte associer', () => {
 });
 
 describe('commande /compte', () => {
-	it('déclare deux sous-commandes, masquées, avec des options des locales', async () => {
+	it('déclare ses commandes, masquées, avec des options des locales', async () => {
 		const { module, i18n } = await createCompteHarness();
 		const { guild, set } = fakeCommandGuild([]);
 
@@ -83,12 +83,37 @@ describe('commande /compte', () => {
 					})
 				]
 			}),
-			expect.objectContaining({ name: 'tableau', default_member_permissions: '0' })
+			expect.objectContaining({ name: 'tableau', default_member_permissions: '0' }),
+			expect.objectContaining({
+				name: 'tache',
+				default_member_permissions: '0',
+				options: [
+					expect.objectContaining({ name: 'titre', required: true, max_length: 200 }),
+					expect.objectContaining({ name: 'assigne', type: 6, required: false }),
+					expect.objectContaining({ name: 'echeance', autocomplete: true }),
+					expect.objectContaining({
+						name: 'priorite',
+						choices: [
+							expect.objectContaining({ name: '🟢 Basse', value: 'Basse' }),
+							expect.objectContaining({ value: 'Moyenne' }),
+							expect.objectContaining({ value: 'Haute' }),
+							expect.objectContaining({ value: 'Urgente' })
+						]
+					}),
+					expect.objectContaining({ name: 'pole', autocomplete: true })
+				]
+			}),
+			expect.objectContaining({ name: 'Créer une tâche', type: 3, default_member_permissions: '0' })
 		]);
 		expect(JSON.stringify(set.mock.calls[0]?.[0])).not.toContain('tasks:');
-		expect(module.commands.map((command) => command.access)).toEqual([
-			{ anyOf: ['bureau'] },
-			{ anyOf: ['bureau'] }
+		for (const { access } of [...module.commands, ...module.components]) {
+			expect(access).toEqual({ anyOf: ['bureau'] });
+		}
+		expect(module.components.map(({ kind, action }) => `${kind} ${action}`)).toEqual([
+			'button new',
+			'button retry',
+			'modal create',
+			'menu pole'
 		]);
 		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux']);
 	});
