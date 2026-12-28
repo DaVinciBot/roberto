@@ -1,0 +1,43 @@
+name: Container
+
+on:
+  push:
+    branches: [staging, main, 'release/**', 'hotfix/**']
+  pull_request:
+    branches: [staging, main, 'release/**', 'hotfix/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    name: Build and Publish
+    # Le workflow partagé demande ces quatre droits : en accorder moins l'empêche de démarrer.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      security-events: write
+    uses: DaVinciBot/shared-workflows/.github/workflows/container.yml@v7.2.0
+    with:
+      runner: '["ubuntu-latest"]'
+      push: ${{ github.event_name == 'push' }}
+    secrets:
+      PACKAGES_READ_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN }}
+
+  deploy-staging:
+    name: Deploy Staging
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging'
+    needs: build-and-publish
+    uses: DaVinciBot/shared-workflows/.github/workflows/deploy.yml@v7.2.0
+    with:
+      runner: '["ubuntu-latest"]'
+      environment: staging
+      health_url: https://roberto.staging.davincibot.fr/health
+    secrets:
+      WATCHTOWER_URL: ${{ secrets.WATCHTOWER_URL }}
+      WATCHTOWER_TOKEN: ${{ secrets.WATCHTOWER_TOKEN }}
