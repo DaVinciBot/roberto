@@ -238,13 +238,28 @@ describe('démarrage repris', () => {
 	type Harness = ReturnType<typeof createBoardsHarness>;
 
 	it.each([
-		['le schéma', (h: Harness) => void h.store.fail('checkSchema', down())],
+		[
+			'le schéma',
+			(h: Harness) => {
+				h.store.fail('checkSchema', down());
+			}
+		],
 		[
 			'les comptes',
 			(h: Harness) => void vi.spyOn(h.repository.accounts, 'list').mockRejectedValueOnce(down())
 		],
-		['les tâches', (h: Harness) => void h.store.fail('listAll', down())],
-		['les pôles', (h: Harness) => void h.store.fail('listPoles', down())],
+		[
+			'les tâches',
+			(h: Harness) => {
+				h.store.fail('listAll', down());
+			}
+		],
+		[
+			'les pôles',
+			(h: Harness) => {
+				h.store.fail('listPoles', down());
+			}
+		],
 		[
 			'les tableaux',
 			(h: Harness) => void vi.spyOn(h.repository.boards, 'list').mockRejectedValueOnce(down())
