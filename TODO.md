@@ -22,7 +22,7 @@
 - [x] Un seul serveur servi, refus de tout le reste
 - [x] Déclaration des permissions, `docs/permissions.md` généré, contrôle au démarrage
 - [x] Textes et langues
-- [x] Alertes et journal d'audit (l'audit sera branché avec le premier module qui l'utilise)
+- [x] Alertes et journal d'audit (l'audit est branché avec les tâches)
 - [x] Image, `/health`, compose durci
 - [x] Guide de [contribution](CONTRIBUTING.md) et [runbook](docs/exploitation.md)
 
@@ -40,19 +40,19 @@ Le détail est dans [`docs/exploitation.md`](docs/exploitation.md).
 - [ ] Premier déploiement, puis contrôle de ce que Watchtower conserve
 - [ ] Provoquer une alerte en staging
 - [ ] [Vérifications restantes](docs/exploitation.md#ce-qui-reste-à-vérifier)
+- [ ] PR dans `Supabased` : tables des tâches, puis leurs types publiés à la place des types provisoires
+- [ ] Intégrations Notion, identifiants des bases et `secrets/notion_token`
+- [ ] Staging : [vérifier les tâches](docs/exploitation.md#staging-les-tâches)
+- [ ] Production : [premier lancement](docs/exploitation.md#premier-lancement) avec le bureau
 
 ## 4. Modules
 
 ### v1
 
-- [ ] Gestion des tâches, reliée à Notion
-  - Un tableau par pôle : un message tenu à jour dans un salon existant
-  - Réservée au rôle `DVBureau`, qui voit toutes les tâches et peut toutes les modifier et les terminer
-  - Tout le bureau peut annuler ou archiver ; rien n'est supprimé
-  - Plusieurs assignés possibles, pas de rôle assigné
-  - Seul le titre est obligatoire
-  - Archivage 7 jours après la fin
-  - Rappels réglables par le bureau et par chacun, activés après un grand tri des tâches en retard
+- [x] Gestion des tâches, reliée à Notion : écrite ([guide du bureau](docs/guide-bureau.md))
+- [ ] La mettre en service (section 3)
+- [ ] Revoir `/taches` : sans `personne`, une tâche sans assigné ni pôle n'apparaît nulle part dans Discord
+- [ ] Alerter quand Notion refuse les lectures en marche (jeton révoqué, champ renommé)
 
 ### Après la v1, sans ordre
 
