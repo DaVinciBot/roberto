@@ -54,7 +54,7 @@ function pageResponse(state: NotionState, page: FakePage, wanted?: readonly stri
 	return {
 		object: 'page',
 		id: page.id,
-		url: `https://notion.example.test/${page.id.replaceAll('-', '')}`,
+		url: `https://www.notion.so/${page.id.replaceAll('-', '')}`,
 		in_trash: page.inTrash,
 		is_archived: page.isArchived,
 		last_edited_time: page.lastEdited,

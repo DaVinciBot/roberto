@@ -36,7 +36,7 @@ describe('lecture des tâches', () => {
 		await expect(store.listAll()).resolves.toEqual([
 			{
 				id: page.id,
-				url: `https://notion.example.test/${page.id.replaceAll('-', '')}`,
+				url: `https://www.notion.so/${page.id.replaceAll('-', '')}`,
 				title: 'Préparer la salle',
 				status: 'Bloquée',
 				assigneeIds: many(2),

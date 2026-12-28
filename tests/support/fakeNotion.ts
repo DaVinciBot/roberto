@@ -67,6 +67,8 @@ export function createFakeNotion() {
 	const requests: FakeRequest[] = [];
 	const failures: Failure[] = [];
 	const route = createRoutes(state);
+	/** Une panne qui dure : toutes les réponses échouent. */
+	let outage: Failure | undefined;
 
 	const fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
 		const url = new URL(input instanceof Request ? input.url : input);
@@ -83,7 +85,7 @@ export function createFakeNotion() {
 		};
 		requests.push(request);
 		return Promise.resolve().then(() => {
-			const failure = failures.shift();
+			const failure = failures.shift() ?? outage;
 			if (failure) {
 				return failed(failure);
 			}
@@ -122,6 +124,10 @@ export function createFakeNotion() {
 		state,
 		fetch,
 		requests,
+		/** Sans argument, Notion répond de nouveau. */
+		down: (failure?: Failure) => {
+			outage = failure;
+		},
 		/** Les prochaines réponses, dans l'ordre. */
 		fail: (...next: Failure[]) => failures.push(...next),
 		addTask: (values: Record<string, Value> = {}, page: Partial<FakePage> = {}) =>

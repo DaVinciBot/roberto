@@ -164,7 +164,7 @@ export interface MessageData {
 }
 
 /** Le message tel que discord.js le bâtit depuis l'interaction : sans `guild_id`. */
-function targetMessage({ content, channelId = PLAIN_CHANNEL }: MessageData): Message {
+export function targetMessage({ content, channelId = PLAIN_CHANNEL }: MessageData): Message {
 	const Built = Message as unknown as new (client: Client, data: object) => Message;
 	return new Built(cachedClient(), {
 		id: '123456789012345678',

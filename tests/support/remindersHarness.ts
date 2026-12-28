@@ -85,7 +85,7 @@ function createGate() {
 }
 
 /** Une boîte de réception : un message privé ou un salon. */
-function createBox(now: () => Date) {
+export function createBox(now: () => Date) {
 	const messages: Received[] = [];
 	const attempts: (string | undefined)[] = [];
 	const nonces = new Map<string, number>();
