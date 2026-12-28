@@ -4,8 +4,11 @@ import type { TasksConfig } from '../../core/config.js';
 import { DataError } from '../../core/errors.js';
 import type { ModuleDefinition, ModuleDeps } from '../../discord/definitions.js';
 import { createAccounts } from './accounts.js';
+import { createBoards } from './boards.js';
 import { createTaskCache } from './cache.js';
 import { createCompteCommand } from './commands/compte.js';
+import { createTableauCommand } from './commands/tableau.js';
+import { createBoardsJob } from './jobs/boards.js';
 import { createSyncJob } from './jobs/sync.js';
 import fr from './locales/fr.json' with { type: 'json' };
 import type { TasksRepository } from './repository.js';
@@ -43,19 +46,39 @@ export type TasksDeps = ModuleDeps & {
 	readonly bureauRoleId: string;
 };
 
-/** La configuration a déjà servi à construire `repository` et `store`. */
-export function createTasksModule(_config: TasksConfig, deps: TasksDeps): ModuleDefinition {
-	const { repository, store, audit, now, logger, bureauRoleId } = deps;
+/** Le cache et les comptes, et les tableaux qui les suivent. */
+function createServices(config: TasksConfig, deps: TasksDeps) {
+	const { repository, store, audit, now, logger } = deps;
 	const accounts = createAccounts({ repository: repository.accounts, audit });
 	const cache = createTaskCache({ store, completions: repository.completions, now, logger });
+	const boards = createBoards({
+		...deps,
+		repository: repository.boards,
+		cache,
+		accounts,
+		allowedCategoryIds: config.boardCategoryIds
+	});
+	cache.onChange((poleIds) => void boards.refresh(poleIds));
+	cache.onStaleChange(() => void boards.refreshAll());
+	return { accounts, cache, boards };
+}
+
+/** Des identifiants de la configuration, le reste a déjà servi à `repository` et `store`. */
+export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleDefinition {
+	const { store, logger, bureauRoleId } = deps;
+	const { accounts, cache, boards } = createServices(config, deps);
+	const allowedCategoryIds = config.boardCategoryIds;
 
 	return {
 		name: 'tasks',
 		locales: { fr },
-		commands: [createCompteCommand({ accounts, cache, bureauRoleId })],
+		commands: [
+			createCompteCommand({ accounts, cache, bureauRoleId }),
+			createTableauCommand({ boards, cache, allowedCategoryIds })
+		],
 		components: [],
-		jobs: [createSyncJob({ cache }).job],
-		async start() {
+		jobs: [createSyncJob({ cache }).job, createBoardsJob({ boards, cache })],
+		async start(guild) {
 			const missing = await store.checkSchema();
 			if (missing.length > 0) {
 				// L'alerte coupe un code long : le journal garde la liste entière.
@@ -65,6 +88,7 @@ export function createTasksModule(_config: TasksConfig, deps: TasksDeps): Module
 			}
 			await accounts.load();
 			await cache.load();
+			await boards.start(guild);
 		}
 	};
 }

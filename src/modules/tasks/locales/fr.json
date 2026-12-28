@@ -53,5 +53,36 @@
 			"label": "Pôle",
 			"kept": "D'autres pôles, absents de ce menu, restent sur la tâche."
 		}
+	},
+	"board": {
+		"title_one": "{{pole}} : {{count}} tâche ouverte",
+		"title_other": "{{pole}} : {{count}} tâches ouvertes",
+		"empty": "Aucune tâche ouverte.",
+		"others_one": "et {{count}} autre",
+		"others_other": "et {{count}} autres",
+		"unassigned": "non assignée",
+		"unknownName": "(nom inconnu)",
+		"untitled": "(sans titre)",
+		"overdue": "**en retard** ({{date}})",
+		"stale": "Notion ne répond pas : données du {{date}}.",
+		"new": "Nouvelle tâche",
+		"open": "Ouvrir une tâche",
+		"mine": "Mes tâches"
+	},
+	"tableau": {
+		"description": "Gérer les tableaux de tâches des pôles",
+		"installer": "Installer le tableau d'un pôle dans un salon",
+		"retirer": "Retirer le tableau d'un pôle",
+		"pole": "Le pôle, à choisir dans la liste",
+		"channel": "Le salon du tableau (par défaut : ici)",
+		"installed": "Tableau du pôle {{pole}} installé dans {{channel}}. Tous ceux qui voient ce salon peuvent lire le tableau, même hors du Bureau.",
+		"category": "{{channel}} n'est pas dans une catégorie autorisée pour les tableaux. Choisis un salon de l'une de ces catégories : {{categories}}.",
+		"hidden": "Le Bureau ne voit pas {{channel}}. Ouvre ce salon au rôle du Bureau, ou choisis un autre salon.",
+		"missing": "Il me manque des permissions dans {{channel}} : {{permissions}}. Ajoute-les-moi dans les réglages du salon, puis recommence.",
+		"taken": "{{channel}} porte déjà le tableau du pôle {{pole}}. Choisis un autre salon, ou lance `/tableau retirer` pour ce pôle.",
+		"notText": "Un tableau s'installe dans un salon textuel. Choisis-en un avec l'option « salon ».",
+		"unknownPole": "Je ne connais pas ce pôle. Relance la commande et choisis-le dans la liste proposée.",
+		"removed": "Tableau du pôle {{pole}} retiré.",
+		"none": "Le pôle {{pole}} n'a pas de tableau : il n'y a rien à retirer."
 	}
 }

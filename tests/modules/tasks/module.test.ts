@@ -7,7 +7,12 @@ import { buildModules } from '../../../src/wiring.js';
 import { captureLogger } from '../../adapters/support.js';
 import { setup } from '../../support/app.js';
 import { createCompteHarness, MEMBERS } from '../../support/compteHarness.js';
-import { BUREAU_ROLE_ID, fakeCommandGuild, fakeGuild } from '../../support/discord.js';
+import {
+	BUREAU_ROLE_ID,
+	fakeAppGuild,
+	fakeCommandGuild,
+	fakeGuild
+} from '../../support/discord.js';
 import { createMemoryRepository } from '../../support/memoryRepository.js';
 import { createMemoryStore } from '../../support/memoryStore.js';
 import { config, moduleDeps } from '../../support/modules.js';
@@ -77,11 +82,15 @@ describe('commande /compte', () => {
 						options: [expect.objectContaining({ name: 'membre', type: 6, required: true })]
 					})
 				]
-			})
+			}),
+			expect.objectContaining({ name: 'tableau', default_member_permissions: '0' })
 		]);
 		expect(JSON.stringify(set.mock.calls[0]?.[0])).not.toContain('tasks:');
-		expect(module.commands.map((command) => command.access)).toEqual([{ anyOf: ['bureau'] }]);
-		expect(module.jobs.map((job) => job.name)).toEqual(['sync']);
+		expect(module.commands.map((command) => command.access)).toEqual([
+			{ anyOf: ['bureau'] },
+			{ anyOf: ['bureau'] }
+		]);
+		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux']);
 	});
 });
 
@@ -110,7 +119,8 @@ describe('démarrage du module', () => {
 	it('charge les comptes puis le cache', async () => {
 		const { module, store, list } = tasksModule([]);
 		const listAll = vi.spyOn(store, 'listAll');
-		const { app, sources } = setup([module]);
+		const permissions = ['ViewChannel', 'SendMessages', 'EmbedLinks'] as const;
+		const { app, sources } = setup([module], fakeAppGuild({ permissions }));
 
 		await app.start();
 
