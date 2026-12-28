@@ -20,20 +20,37 @@ export const MEMBERS = [
 
 export interface Target {
 	readonly id?: string;
-	readonly name?: string;
 	readonly bot?: boolean;
 	/** `null` : la personne n'est plus sur le serveur. */
 	readonly roleIds?: readonly string[] | null;
+	/** Membre tel que discord.js le garde en cache, et non tel que l'API l'envoie. */
+	readonly cached?: boolean;
+}
+
+/** Comme discord.js, qui lève sur une option que la commande ne déclare pas. */
+function declared<T>(expected: string, value: () => T): (name: string) => T {
+	return (name) => {
+		if (name !== expected) {
+			throw new TypeError(`option inconnue : ${name}`);
+		}
+		return value();
+	};
+}
+
+function fakeResolvedMember(roleIds: readonly string[], cached: boolean) {
+	return { roles: cached ? { cache: new Map(roleIds.map((id) => [id, { id }])) } : roleIds };
 }
 
 /** Les options telles que discord.js les lit. */
 function fakeOptions(subcommand: string, target: Target, notion: string) {
-	const { id = ACTOR, name = 'Grace', bot = false, roleIds = [BUREAU_ROLE_ID] } = target;
+	const { id = ACTOR, bot = false, roleIds = [BUREAU_ROLE_ID], cached = false } = target;
 	return {
 		getSubcommand: () => subcommand,
-		getUser: () => ({ id, bot, displayName: name }),
-		getMember: () => (roleIds === null ? null : { roles: roleIds }),
-		getString: () => notion,
+		getUser: declared('membre', () => ({ id, bot })),
+		getMember: declared('membre', () =>
+			roleIds === null ? null : fakeResolvedMember(roleIds, cached)
+		),
+		getString: declared('notion', () => notion),
 		getFocused: () => notion
 	};
 }

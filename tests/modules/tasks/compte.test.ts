@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TransientError } from '../../../src/core/errors.js';
 import { ACTOR, createCompteHarness, OTHER } from '../../support/compteHarness.js';
+import { BUREAU_ROLE_ID } from '../../support/discord.js';
 
 const only = (content: string) => [{ content, private: true }];
 
@@ -13,7 +14,7 @@ describe('/compte associer', () => {
 
 		const fake = await run('associer', { id });
 
-		expect(fake.sent).toEqual(only("C'est fait : compte Notion Ada associé à Grace."));
+		expect(fake.sent).toEqual(only(`C'est fait : compte Notion Ada associé à <@${id}>.`));
 		expect(fake.followUp).toHaveBeenCalledWith(
 			expect.objectContaining({ allowedMentions: { parse: [] } })
 		);
@@ -37,6 +38,17 @@ describe('/compte associer', () => {
 	});
 
 	it.each([
+		['avec le rôle', [BUREAU_ROLE_ID], 1],
+		['sans le rôle', ['9999'], 0]
+	])("lit les rôles d'un membre en cache, %s", async (_, roleIds, linked) => {
+		const { run, repository } = await createCompteHarness();
+
+		await run('associer', { roleIds, cached: true });
+
+		await expect(repository.accounts.list()).resolves.toHaveLength(linked);
+	});
+
+	it.each([
 		['un membre sans le rôle bureau', { roleIds: ['9999'] }],
 		['une personne partie du serveur', { roleIds: null }]
 	])('refuse %s', async (_, target) => {
@@ -45,7 +57,9 @@ describe('/compte associer', () => {
 		const fake = await run('associer', target);
 
 		expect(fake.sent).toEqual(
-			only("Grace n'a pas le rôle du Bureau. Donne-lui ce rôle, puis relance `/compte associer`.")
+			only(
+				`<@${ACTOR}> n'a pas le rôle du Bureau. Donne-lui ce rôle, puis relance \`/compte associer\`.`
+			)
 		);
 		await expect(repository.accounts.list()).resolves.toEqual([]);
 		expect(entries).toEqual([]);
@@ -92,7 +106,7 @@ describe('/compte associer', () => {
 
 		expect(fake.sent).toEqual(
 			only(
-				'Grace a déjà un compte Notion associé : Ada. Lance `/compte retirer` sur ce membre, puis recommence.'
+				`<@${ACTOR}> a déjà un compte Notion associé : Ada. Lance \`/compte retirer\` sur ce membre, puis recommence.`
 			)
 		);
 	});
@@ -105,7 +119,7 @@ describe('/compte associer', () => {
 		const fake = await run('associer', {}, 'notion-emile');
 
 		expect(fake.sent[0]?.content).toBe(
-			`Grace a déjà un compte Notion associé (Ada), et le compte Émile Zoé est associé à <@${OTHER}>. Lance \`/compte retirer\` sur ces deux personnes, puis recommence.`
+			`<@${ACTOR}> a déjà un compte Notion associé (Ada), et le compte Émile Zoé est associé à <@${OTHER}>. Lance \`/compte retirer\` sur ces deux personnes, puis recommence.`
 		);
 	});
 
@@ -116,11 +130,11 @@ describe('/compte associer', () => {
 		const fake = await run('associer');
 
 		expect(fake.sent).toEqual(
-			only("Le compte Notion Ada est déjà associé à Grace : tu n'as rien à faire.")
+			only(`Le compte Notion Ada est déjà associé à <@${ACTOR}> : tu n'as rien à faire.`)
 		);
 	});
 
-	it('guide encore quand la base refuse sans que la mémoire sache pourquoi', async () => {
+	it('nomme qui tient le compte, même quand la mémoire ne le savait pas', async () => {
 		const { run, repository } = await createCompteHarness();
 		await repository.accounts.link({ discordId: OTHER, notionId: 'notion-ada' });
 
@@ -128,7 +142,21 @@ describe('/compte associer', () => {
 
 		expect(fake.sent).toEqual(
 			only(
-				"L'un de ces deux comptes est déjà associé. Lance `/compte retirer` sur Grace, puis recommence."
+				`Le compte Notion Ada est déjà associé à <@${OTHER}>. Lance \`/compte retirer\` sur cette personne, puis recommence.`
+			)
+		);
+	});
+
+	it('guide encore quand la base refuse et ne se laisse pas relire', async () => {
+		const { run, repository } = await createCompteHarness();
+		await repository.accounts.link({ discordId: OTHER, notionId: 'notion-ada' });
+		vi.spyOn(repository.accounts, 'list').mockRejectedValueOnce(new TransientError('panne'));
+
+		const fake = await run('associer');
+
+		expect(fake.sent).toEqual(
+			only(
+				`L'un de ces deux comptes est déjà associé. Lance \`/compte retirer\` sur <@${ACTOR}>, puis recommence.`
 			)
 		);
 	});
@@ -136,10 +164,10 @@ describe('/compte associer', () => {
 	it('échappe le Markdown des noms', async () => {
 		const { run } = await createCompteHarness([{ id: 'notion-ada', name: '**Ada**' }]);
 
-		const fake = await run('associer', { name: '_Grace_' });
+		const fake = await run('associer');
 
 		expect(fake.sent[0]?.content).toBe(
-			"C'est fait : compte Notion \\*\\*Ada\\*\\* associé à \\_Grace\\_."
+			"C'est fait : compte Notion \\*\\*Ada\\*\\* associé à <@4000>."
 		);
 	});
 
@@ -153,7 +181,7 @@ describe('/compte associer', () => {
 		expect(entries).toEqual([
 			expect.objectContaining({ action: 'account.link', result: 'failure' })
 		]);
-		expect(output() + JSON.stringify(entries)).not.toMatch(/Ada|Grace/);
+		expect(output() + JSON.stringify(entries)).not.toContain('Ada');
 	});
 });
 
@@ -169,7 +197,7 @@ describe('/compte retirer', () => {
 
 		expect(fake.sent).toEqual(
 			only(
-				"L'association de Grace avec Notion est retirée. Ses réglages de rappel personnels sont effacés aussi."
+				`L'association de <@${OTHER}> avec Notion est retirée. Ses réglages de rappel personnels sont effacés aussi.`
 			)
 		);
 		await expect(repository.accounts.list()).resolves.toEqual([]);
@@ -185,7 +213,7 @@ describe('/compte retirer', () => {
 
 		expect(fake.sent).toEqual(
 			only(
-				"Grace n'a aucun compte Notion associé : il n'y a rien à retirer. Pour en associer un, lance `/compte associer`."
+				`<@${ACTOR}> n'a aucun compte Notion associé : il n'y a rien à retirer. Pour en associer un, lance \`/compte associer\`.`
 			)
 		);
 	});

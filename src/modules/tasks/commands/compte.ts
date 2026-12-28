@@ -113,7 +113,8 @@ async function associate(
 	t: Translate
 ): Promise<string> {
 	const user = interaction.options.getUser('membre', true);
-	const member = escaped(user.displayName);
+	// La mention montre le nom sur le serveur, sans prévenir : aucune n'est autorisée.
+	const member = userMention(user.id);
 	if (user.bot) {
 		return t('tasks:compte.associer.bot');
 	}
@@ -142,7 +143,7 @@ async function dissociate(
 	const user = interaction.options.getUser('membre', true);
 	const removed = await deps.accounts.unlink(interaction.user.id, user.id);
 	const key = removed ? 'tasks:compte.retirer.done' : 'tasks:compte.retirer.none';
-	return t(key, { member: escaped(user.displayName) });
+	return t(key, { member: userMention(user.id) });
 }
 
 async function execute(

@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAlerter } from '../../../src/adapters/alerts.js';
+import { DataError } from '../../../src/core/errors.js';
 import { syncCommands } from '../../../src/discord/sync.js';
 import { createTasksModule } from '../../../src/modules/tasks/index.js';
 import { buildModules } from '../../../src/wiring.js';
 import { captureLogger } from '../../adapters/support.js';
 import { setup } from '../../support/app.js';
 import { createCompteHarness, MEMBERS } from '../../support/compteHarness.js';
-import { BUREAU_ROLE_ID, fakeCommandGuild } from '../../support/discord.js';
+import { BUREAU_ROLE_ID, fakeCommandGuild, fakeGuild } from '../../support/discord.js';
 import { createMemoryRepository } from '../../support/memoryRepository.js';
 import { createMemoryStore } from '../../support/memoryStore.js';
 import { config, moduleDeps } from '../../support/modules.js';
@@ -84,28 +85,28 @@ describe('commande /compte', () => {
 	});
 });
 
-describe('démarrage du module', () => {
-	function tasksModule(missing: string[]) {
-		const journal = captureLogger();
-		const store = createMemoryStore(() => new Date());
-		store.directory.members.push(...MEMBERS);
-		vi.spyOn(store, 'checkSchema').mockResolvedValue(missing);
-		const repository = createMemoryRepository();
-		const list = vi.spyOn(repository.accounts, 'list');
-		if (!config.tasks) {
-			throw new Error('configuration inerte sans tâches');
-		}
-		const module = createTasksModule(config.tasks, {
-			...moduleDeps,
-			logger: journal.logger,
-			t: (key) => key,
-			repository,
-			store,
-			bureauRoleId: BUREAU_ROLE_ID
-		});
-		return { module, store, list, journal };
+function tasksModule(missing: string[]) {
+	const journal = captureLogger();
+	const store = createMemoryStore(() => new Date());
+	store.directory.members.push(...MEMBERS);
+	vi.spyOn(store, 'checkSchema').mockResolvedValue(missing);
+	const repository = createMemoryRepository();
+	const list = vi.spyOn(repository.accounts, 'list');
+	if (!config.tasks) {
+		throw new Error('configuration inerte sans tâches');
 	}
+	const module = createTasksModule(config.tasks, {
+		...moduleDeps,
+		logger: journal.logger,
+		t: (key) => key,
+		repository,
+		store,
+		bureauRoleId: BUREAU_ROLE_ID
+	});
+	return { module, store, list, journal };
+}
 
+describe('démarrage du module', () => {
 	it('charge les comptes puis le cache', async () => {
 		const { module, store, list } = tasksModule([]);
 		const listAll = vi.spyOn(store, 'listAll');
@@ -120,7 +121,7 @@ describe('démarrage du module', () => {
 		await app.stop();
 	});
 
-	it('reste arrêté et nomme les champs dans l’alerte quand la base ne convient pas', async () => {
+	it("reste arrêté et nomme les champs dans l'alerte quand la base ne convient pas", async () => {
 		const { module, store, list, journal } = tasksModule(['Assignés', 'Priorité : Urgente']);
 		const { app, alert, entries, exit, discord } = setup([module]);
 		const send = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
@@ -147,6 +148,39 @@ describe('démarrage du module', () => {
 		expect(discord.destroy).not.toHaveBeenCalled();
 		expect(exit).not.toHaveBeenCalled();
 		await app.stop();
+	});
+});
+
+describe('liste trop longue pour une alerte', () => {
+	const names = Array.from({ length: 30 }, (_, index) => `Champ numéro ${String(index + 10)}`);
+	/** La limite d'une valeur dans une alerte. */
+	const LIMIT = 200;
+
+	it.each([
+		[
+			'montre des noms entiers puis le nombre des autres',
+			names,
+			/, Champ numéro \d\d et \d+ autres, voir le journal$/
+		],
+		[
+			'accorde au singulier',
+			['a'.repeat(150), 'b'.repeat(60)],
+			/^a{150} et 1 autre, voir le journal$/
+		],
+		['compte les noms quand aucun ne tient', ['a'.repeat(250)], /^1 nom, voir le journal$/]
+	])('%s', async (_, missing, expected) => {
+		const { module } = tasksModule(missing);
+
+		const failure: unknown = await module.start?.(fakeGuild()).catch((error: unknown) => error);
+
+		const code = failure instanceof DataError ? (failure.code ?? '') : '';
+		expect(code).toMatch(expected);
+		expect(code.length).toBeLessThanOrEqual(LIMIT);
+		const shown = code.split(' et ')[0]?.split(', ') ?? [];
+		if (code.includes(' autres')) {
+			expect(missing).toEqual(expect.arrayContaining(shown));
+			expect(shown.length + Number(/et (\d+)/.exec(code)?.[1])).toBe(missing.length);
+		}
 	});
 });
 

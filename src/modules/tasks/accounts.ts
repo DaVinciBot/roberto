@@ -1,6 +1,7 @@
 /*
  * Les comptes Discord et Notion associés, gardés en mémoire. La mémoire ne change
- * qu'après la confirmation de la base ; chaque action est auditée, échecs compris.
+ * qu'après la confirmation de la base, et la relit après un refus ou un échec.
+ * Chaque action est auditée, échecs compris.
  * L'audit peut prendre environ 10 s : l'appelant diffère sa réponse avant.
  */
 
@@ -23,16 +24,75 @@ interface AccountsDeps {
 
 type Entry = Omit<AuditEntry, 'result'>;
 
-export function createAccounts({ repository, audit }: AccountsDeps): Accounts {
+/** Une opération à la fois : des réponses dans le désordre fausseraient la carte. */
+function createQueue() {
+	let last: Promise<unknown> = Promise.resolve();
+	return <T>(run: () => Promise<T>): Promise<T> => {
+		const result = last.then(run);
+		last = result.catch(() => undefined);
+		return result;
+	};
+}
+
+/** La carte et les écritures qui la tiennent à jour, chacune à son tour. */
+function createLinks(repository: TasksRepository['accounts']) {
 	/** Identifiant Discord vers identifiant Notion. */
 	let linked = new Map<string, string>();
+	const inTurn = createQueue();
+
+	async function reload(): Promise<void> {
+		const accounts = await repository.list();
+		linked = new Map(accounts.map(({ discordId, notionId }) => [discordId, notionId]));
+	}
+
+	/** En cas d'échec, l'ancienne carte reste et le résultat de l'écriture aussi. */
+	const tryReload = (): Promise<void> => reload().catch(() => undefined);
+
+	/** La réponse d'une écriture faite peut s'être perdue : seule la base le sait. */
+	async function orReload<T>(write: () => Promise<T>): Promise<T> {
+		try {
+			return await write();
+		} catch (error) {
+			await tryReload();
+			throw error;
+		}
+	}
+
+	return {
+		load: (): Promise<void> => inTurn(reload),
+		notionIdOf: (discordId: string): string | undefined => linked.get(discordId),
+		discordIdOf: (notionId: string): string | undefined =>
+			[...linked].find(([, other]) => other === notionId)?.[0],
+		link: (account: Account) =>
+			inTurn(async () => {
+				const outcome = await orReload(() => repository.link(account));
+				if (outcome === 'linked') {
+					linked.set(account.discordId, account.notionId);
+				} else {
+					await tryReload();
+				}
+				return outcome;
+			}),
+		/** `before` reçoit le compte Notion que l'on va retirer, quand il est connu. */
+		unlink: (discordId: string, before: (notionId: string | undefined) => void) =>
+			inTurn(async () => {
+				before(linked.get(discordId));
+				const removed = await orReload(() => repository.unlink(discordId));
+				linked.delete(discordId);
+				return removed;
+			})
+	};
+}
+
+export function createAccounts({ repository, audit }: AccountsDeps): Accounts {
+	const links = createLinks(repository);
 
 	/** Un échec de la base est audité avant de remonter. */
-	async function attempt<T>(entry: Entry, run: () => Promise<T>): Promise<T> {
+	async function attempt<T>(entry: () => Entry, run: () => Promise<T>): Promise<T> {
 		try {
 			return await run();
 		} catch (error) {
-			await audit.record({ ...entry, result: 'failure' });
+			await audit.record({ ...entry(), result: 'failure' });
 			throw error;
 		}
 	}
@@ -41,34 +101,32 @@ export function createAccounts({ repository, audit }: AccountsDeps): Accounts {
 		audit.record({ ...entry, result: done ? 'success' : 'failure' });
 
 	return {
-		async load() {
-			const accounts = await repository.list();
-			linked = new Map(accounts.map(({ discordId, notionId }) => [discordId, notionId]));
-		},
-		notionIdOf: (discordId) => linked.get(discordId),
-		discordIdOf: (notionId) => [...linked].find(([, other]) => other === notionId)?.[0],
+		load: links.load,
+		notionIdOf: links.notionIdOf,
+		discordIdOf: links.discordIdOf,
 
 		async link(actorId, account) {
 			const { discordId, notionId } = account;
 			const entry = { actorId, action: 'account.link', target: discordId, details: { notionId } };
-			const outcome = await attempt(entry, () => repository.link(account));
-			if (outcome === 'linked') {
-				linked.set(discordId, notionId);
-			}
+			const outcome = await attempt(
+				() => entry,
+				() => links.link(account)
+			);
 			await record(entry, outcome === 'linked');
 			return outcome;
 		},
 
 		async unlink(actorId, discordId) {
-			const notionId = linked.get(discordId);
-			const entry = {
-				actorId,
-				action: 'account.unlink',
-				target: discordId,
-				...(notionId !== undefined && { details: { notionId } })
-			};
-			const removed = await attempt(entry, () => repository.unlink(discordId));
-			linked.delete(discordId);
+			let entry: Entry = { actorId, action: 'account.unlink', target: discordId };
+			const removed = await attempt(
+				() => entry,
+				() =>
+					links.unlink(discordId, (notionId) => {
+						if (notionId !== undefined) {
+							entry = { ...entry, details: { notionId } };
+						}
+					})
+			);
 			await record(entry, removed);
 			return removed;
 		}
