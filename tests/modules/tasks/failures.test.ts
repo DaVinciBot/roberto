@@ -275,6 +275,28 @@ describe('tableaux', () => {
 	});
 });
 
+describe('lecture de Notion', () => {
+	it('une alerte perdue repart le lendemain, dans la même panne', async () => {
+		const h = createBoardsHarness();
+		await h.start();
+		const webhook = plugWebhook(h);
+		vi.spyOn(h.store, 'listChangedSince').mockRejectedValue(down());
+		vi.spyOn(h.store, 'listAll').mockRejectedValue(down());
+		webhook.answer(500);
+		await h.job('sync');
+		webhook.answer(204);
+		later(h, 30);
+		await h.job('sync');
+		expect(webhook.kinds()).toEqual([]);
+
+		later(h, 24 * 60);
+		await h.job('sync');
+		await h.job('sync');
+
+		expect(webhook.kinds()).toEqual(['tasks/lecture TransientError 503']);
+	});
+});
+
 describe('base des tâches finies, comptes et relectures', () => {
 	const done = (id: string): Task => task(id, { status: 'Terminée' });
 
