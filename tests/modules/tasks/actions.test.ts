@@ -289,6 +289,39 @@ describe('« Oui » tardif', () => {
 	);
 });
 
+describe('annulation redemandée', () => {
+	const confirm = async (h: Awaited<ReturnType<typeof createConsultHarness>>) => {
+		const asked = last(await h.click('tasks:status:a:Annulée'));
+		return h.click(idOf(asked, 'tasks:cancel:a:yes'));
+	};
+
+	it('annule à la seconde question, après un refus', async () => {
+		const h = await createConsultHarness({ tasks: tasks() });
+		const asked = last(await h.click('tasks:status:a:Annulée'));
+		h.store.edit('a', { status: 'En cours' });
+		await h.click(idOf(asked, 'tasks:cancel:a:yes'));
+
+		expect(status(last(await h.click('tasks:cancel:a:no')))).toBe('En cours');
+		const done = last(await confirm(h));
+
+		expect(h.updates()).toEqual([{ status: 'Annulée' }]);
+		expect(status(done)).toBe('Annulée');
+		expect(done.content).toBe('');
+	});
+
+	it("ne dit pas qu'un second « Oui » n'a rien annulé", async () => {
+		const h = await createConsultHarness({ tasks: tasks() });
+		const asked = last(await h.click('tasks:status:a:Annulée'));
+		const yes = idOf(asked, 'tasks:cancel:a:yes');
+		await h.click(yes);
+		const again = last(await h.click(yes));
+
+		expect(h.updates()).toEqual([{ status: 'Annulée' }]);
+		expect(status(again)).toBe('Annulée');
+		expect(again.content).toBe('');
+	});
+});
+
 describe('Notion refuse', () => {
 	const refused = () => new DataError('requête refusée par Notion', 'validation_error');
 
@@ -297,7 +330,9 @@ describe('Notion refuse', () => {
 		h.store.fail('update', refused());
 		const sent = last(await send({ title: 'SECRET' }));
 
-		expect(sent.content).toContain('Notion a refusé la modification');
+		// L'écriture a pu passer et seule la relecture échouer : rien n'est affirmé.
+		expect(sent.content).toContain("la modification n'est peut-être pas enregistrée");
+		expect(sent.content).not.toContain("Rien n'est changé");
 		expect(h.alert).toHaveBeenCalledOnce();
 		expect(JSON.stringify(h.alert.mock.calls)).not.toContain('SECRET');
 		expect(h.output()).not.toContain('SECRET');
@@ -310,7 +345,8 @@ describe('Notion refuse', () => {
 		h.store.fail('update', refused());
 		const sent = last(await h.click('tasks:status:a:Terminée'));
 
-		expect(sent.content).toContain('Notion a refusé le changement de statut');
+		expect(sent.content).toContain("le changement n'est peut-être pas enregistré");
+		expect(sent.content).not.toContain("rien n'est changé");
 		expect(sent.components.map(({ custom_id }) => custom_id)).toEqual(['tasks:card:a']);
 		expect(h.alert).toHaveBeenCalledOnce();
 		expect(JSON.stringify(h.alert.mock.calls)).not.toContain('Relancer');

@@ -182,7 +182,7 @@
 		"badStatus": "Ce statut n'existe plus. Ouvre de nouveau la fiche.",
 		"noAnswer": "Notion ne répond pas. Le changement n'est peut-être pas enregistré : regarde la fiche avant de recommencer.",
 		"reopen": "Voir la fiche",
-		"refused": "Notion a refusé le changement de statut : rien n'est changé."
+		"refused": "Notion a renvoyé une erreur : le changement n'est peut-être pas enregistré. Regarde la fiche avant de recommencer."
 	},
 	"cancel": {
 		"question": "Annuler « {{title}} » ? La tâche passe à « Annulée ». Rien n'est supprimé.",
@@ -192,7 +192,7 @@
 	},
 	"edit": {
 		"done": "Tâche modifiée.",
-		"refused": "Notion a refusé la modification : rien n'est changé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"refused": "Notion a renvoyé une erreur : la modification n'est peut-être pas enregistrée. Regarde la fiche avant de réessayer. Ta saisie est gardée 15 minutes.",
 		"typedTitle": "Titre saisi : {{title}}",
 		"typedDue": "Échéance saisie : {{date}}",
 		"unchanged": "Rien n'a changé : je n'ai rien écrit.",

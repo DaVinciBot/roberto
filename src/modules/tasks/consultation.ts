@@ -213,7 +213,9 @@ export async function changeStatus(
 	await interaction.deferUpdate();
 	const outcome = { moved: false };
 	const unmoved = (current: Task): boolean => {
-		outcome.moved = askedOn !== undefined && current.status !== askedOn;
+		// Déjà dans l'état demandé, par un premier « Oui » : rien à dire de plus.
+		outcome.moved =
+			askedOn !== undefined && current.status !== askedOn && current.status !== status;
 		return !outcome.moved;
 	};
 	let task;

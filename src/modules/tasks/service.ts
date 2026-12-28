@@ -102,7 +102,7 @@ async function audited(audit: AuditLog, outcome: Outcome): Promise<Task> {
  * Range au cache la réponse d'une requête. `known` est l'entrée à son départ : si une lecture
  * l'a changée depuis, la réponse est peut-être dépassée et la tâche est relue, une seule fois.
  */
-function createReader({ store, cache }: ServiceDeps) {
+function createReader({ store, cache, logger }: ServiceDeps) {
 	async function keep(
 		id: string,
 		known: Task | undefined,
@@ -127,12 +127,25 @@ function createReader({ store, cache }: ServiceDeps) {
 		return task;
 	}
 
-	return { keep, current };
+	/**
+	 * Après un refus, le cache reprend la tâche relue : sinon la question suivante
+	 * repartirait de l'ancien état, et serait refusée à son tour.
+	 */
+	async function refreshed(id: string, known: Task | undefined, read: Task): Promise<Task> {
+		try {
+			return (await keep(id, known, read)) ?? read;
+		} catch (error) {
+			logger.warn({ err: describeError(error) }, 'tâches : relecture après un refus en échec');
+			return read;
+		}
+	}
+
+	return { keep, current, refreshed };
 }
 
 function createWriter(deps: ServiceDeps) {
 	const { store, cache, audit, logger } = deps;
-	const { keep, current } = createReader(deps);
+	const { keep, current, refreshed } = createReader(deps);
 	const assigned = createListeners<[Task, readonly string[], string]>(
 		logger,
 		'tâches : abonné aux assignations en échec'
@@ -166,15 +179,23 @@ function createWriter(deps: ServiceDeps) {
 		return { task: latest, entry: { ...entry, target: task.id, result: 'success' } };
 	}
 
-	/** Sans effet, rien n'est mis au cache : la tâche relue peut déjà être dépassée. */
+	/**
+	 * Sans effet, rien n'est mis au cache : la tâche relue peut déjà être dépassée. Une
+	 * révision qui ne rend rien refuse : la tâche relue est alors rangée, comme après une
+	 * écriture.
+	 */
 	async function change(
 		entry: Pick<AuditEntry, 'actorId' | 'action'>,
 		id: string,
-		revision: Revision,
+		revision: Revision | ((current: Task) => TaskChanges | undefined),
 		details: (changed: TaskChanges) => Record<string, string | string[]>
 	): Promise<Outcome> {
+		const known = cache.get(id);
 		const before = await current(id);
 		const changes = typeof revision === 'function' ? revision(before) : revision;
+		if (!changes) {
+			return { task: await refreshed(id, known, before) };
+		}
 		const changed = effectiveChanges(before, changes);
 		if (Object.keys(changed).length === 0) {
 			return { task: before };
@@ -213,7 +234,7 @@ export function createTaskService(deps: ServiceDeps): TaskService {
 			change(
 				{ actorId, action: 'task.status' },
 				id,
-				(current) => (onlyIf(current) ? { status } : {}),
+				(current) => (onlyIf(current) ? { status } : undefined),
 				() => ({ status })
 			),
 		onAssigned

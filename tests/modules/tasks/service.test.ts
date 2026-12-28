@@ -460,6 +460,47 @@ describe('modification calculée sur la tâche relue', () => {
 });
 
 describe('statut sous condition', () => {
+	it('range au cache la tâche relue quand la condition refuse', async () => {
+		const h = createTasksHarness([task('a')]);
+		await h.cache.load();
+		h.store.edit('a', { status: 'En cours' });
+
+		await h.service.changeStatus('1', 'a', 'Annulée', () => false);
+
+		expect(h.cache.get('a')?.status).toBe('En cours');
+		expect(h.store.count('get')).toBe(1);
+	});
+
+	/** La relecture d'avant un refus est retenue, et le cache avance pendant ce temps. */
+	async function overtakenRefusal() {
+		const h = createTasksHarness([task('a')]);
+		await h.cache.load();
+		h.store.edit('a', { status: 'En cours' });
+		const gate = h.store.hold('get');
+		const action = h.service.changeStatus('1', 'a', 'Annulée', () => false);
+		await settle();
+		h.store.edit('a', { status: 'Terminée' });
+		await h.later();
+		return { h, gate, action };
+	}
+
+	it('ne remet pas un état dépassé au cache après un refus', async () => {
+		const { h, gate, action } = await overtakenRefusal();
+		gate.release();
+
+		await expect(action).resolves.toMatchObject({ status: 'Terminée' });
+		expect(h.cache.get('a')?.status).toBe('Terminée');
+	});
+
+	it('rend la tâche relue quand la seconde lecture échoue', async () => {
+		const { h, gate, action } = await overtakenRefusal();
+		h.store.fail('get', down());
+		gate.release();
+
+		await expect(action).resolves.toMatchObject({ status: 'En cours' });
+		expect(h.cache.get('a')?.status).toBe('Terminée');
+	});
+
 	it('décide sur la tâche relue, et audite comme un changement de statut', async () => {
 		const h = createTasksHarness([task('a')]);
 		await h.cache.load();
