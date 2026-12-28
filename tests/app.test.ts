@@ -329,61 +329,87 @@ describe('démarrage dégradé', () => {
 });
 
 describe('connexion abandonnée', () => {
-	const inert = () => {
+	/** Une application dont `login` reste en cours, au-delà des 30 secondes. */
+	async function abandonedWhileLoggingIn() {
 		const execute = vi.fn(() => Promise.resolve());
-		const clearModule = module('menage', { commands: [{ ...command, kind: 'slash', execute }] });
-		return { execute, clearModule };
-	};
-
-	async function expectNothingRuns(context: ReturnType<typeof setup>, execute: () => unknown) {
-		const fake = fakeInteraction({ commandName: 'clear' });
-		context.discord.events.emit('interactionCreate', fake.interaction);
-		await settle();
-
-		expect(execute).not.toHaveBeenCalled();
-		expect(fake.sent).toEqual([]);
-		expect(isConnected(context.discord.client)).toBe(false);
-	}
-
-	it("n'exécute rien si le client est prêt après le délai, et le referme", async () => {
-		const { execute, clearModule } = inert();
-		const context = setup([clearModule]);
-		context.discord.login.mockImplementation((token) => Promise.resolve(token));
-		const started = context.app.start();
-		await vi.advanceTimersByTimeAsync(30_000);
-		expect(context.discord.destroy).toHaveBeenCalledOnce();
-
-		context.discord.becomeReady();
-
-		await expectNothingRuns(context, execute);
-		expect(context.discord.destroy).toHaveBeenCalledTimes(2);
-		await context.app.stop();
-		await started;
-	});
-
-	it('referme le client quand la connexion aboutit après sa fermeture', async () => {
-		const { execute, clearModule } = inert();
-		const context = setup([clearModule]);
-		let succeed: () => void = () => undefined;
+		const context = setup([
+			module('menage', { commands: [{ ...command, kind: 'slash', execute }] })
+		]);
+		const login = { succeed: (): void => undefined, fail: (_error: Error): void => undefined };
 		context.discord.login.mockImplementation(
 			(token) =>
-				new Promise<string>((resolve) => {
-					succeed = () => {
+				new Promise<string>((resolve, reject) => {
+					login.fail = reject;
+					login.succeed = () => {
+						context.discord.becomeReady();
 						resolve(token);
 					};
 				})
 		);
 		const started = context.app.start();
 		await vi.advanceTimersByTimeAsync(30_000);
-		expect(context.discord.destroy).toHaveBeenCalledOnce();
+		return { ...context, execute, login, started };
+	}
 
-		succeed();
+	async function expectNothingRuns(
+		context: Awaited<ReturnType<typeof abandonedWhileLoggingIn>>
+	): Promise<void> {
+		const fake = fakeInteraction({ commandName: 'clear' });
+		context.discord.events.emit('interactionCreate', fake.interaction);
 		await settle();
 
-		expect(context.discord.destroy).toHaveBeenCalledTimes(2);
-		await expectNothingRuns(context, execute);
+		expect(context.execute).not.toHaveBeenCalled();
+		expect(fake.sent).toEqual([]);
+	}
+
+	it("ferme le client quand la connexion aboutit après le délai, et n'exécute rien", async () => {
+		const context = await abandonedWhileLoggingIn();
+
+		context.login.succeed();
+		await settle();
+
+		expect(context.discord.isOpen()).toBe(false);
+		await expectNothingRuns(context);
 		await context.app.stop();
+		await context.started;
+	});
+
+	it('ferme aussitôt une connexion établie mais jamais prête', async () => {
+		const { app, discord } = setup();
+		discord.login.mockImplementation((token) => {
+			discord.openGateway();
+			return Promise.resolve(token);
+		});
+		const started = app.start();
+		await vi.advanceTimersByTimeAsync(29_999);
+		expect(discord.isOpen()).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(1);
+
+		expect(discord.isOpen()).toBe(false);
+		await app.stop();
 		await started;
+	});
+
+	it("n'alerte qu'une fois si la connexion échoue après le délai", async () => {
+		const context = await abandonedWhileLoggingIn();
+
+		context.login.fail(new Error());
+		await settle();
+
+		expect(context.sources()).toEqual(['startup/discord']);
+		await context.app.stop();
+		await context.started;
+	});
+
+	it("s'arrête sans attendre une connexion toujours en cours", async () => {
+		const context = await abandonedWhileLoggingIn();
+
+		await context.app.stop();
+		await context.started;
+
+		expect(context.exit).toHaveBeenCalledExactlyOnceWith(1);
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
 

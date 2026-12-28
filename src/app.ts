@@ -41,8 +41,10 @@ interface State extends AppDeps {
 	/** Étape du démarrage, pour situer son échec. */
 	step: 'health' | 'discord' | 'guild';
 	lifecycle: ReturnType<typeof createModuleLifecycle>;
-	/** Le démarrage a échoué : plus aucune interaction, et le client reste fermé. */
+	/** Le démarrage a échoué : plus aucune interaction, et le client est fermé. */
 	abandoned: boolean;
+	/** Finit avec `login`, réussi ou non. */
+	loginSettled: Promise<void>;
 	/** Interactions en cours : elles répondent avant la fermeture du client. */
 	interactions: Pending;
 	listening?: Promise<void>;
@@ -131,18 +133,10 @@ function attachListeners(app: State): void {
 	});
 }
 
-/** Une connexion abandonnée peut encore aboutir : le client est alors refermé. */
-function closeIfAbandoned(app: State): void {
-	if (app.abandoned) {
-		void attempt(app, 'client', () => app.client.destroy());
-	}
-}
-
 /** Se connecte et attend que le client soit prêt, sauf si l'arrêt est demandé. */
 async function connect(app: State): Promise<void> {
 	const ready = new Promise<void>((resolve) => {
 		app.client.once(Events.ClientReady, () => {
-			closeIfAbandoned(app);
 			resolve();
 		});
 	});
@@ -153,11 +147,9 @@ async function connect(app: State): Promise<void> {
 		}, READY_TIMEOUT_MS);
 	});
 	const login = app.client.login(app.config.discord.token);
-	// Son échec est traité par `connected`.
-	void login.then(
-		() => {
-			closeIfAbandoned(app);
-		},
+	app.loginSettled = login.then(
+		() => undefined,
+		// Traité par `connected`.
 		() => undefined
 	);
 	const connected = Promise.all([login, ready]);
@@ -243,6 +235,15 @@ async function boot(app: State): Promise<void> {
 	}
 }
 
+/**
+ * Seul le premier `destroy` de discord.js agit : appelé pendant `login`, il
+ * laisserait la passerelle s'ouvrir ensuite. Sans l'attendre : ni une connexion
+ * ni une fermeture bloquée ne doivent empêcher la sortie.
+ */
+function closeAbandoned(app: State): void {
+	void app.loginSettled.then(() => attempt(app, 'client', () => app.client.destroy()));
+}
+
 /** Client fermé, donc `/health` à 503. Un arrêt ou une panne coupe l'attente. */
 async function holdBeforeRestart(app: State): Promise<void> {
 	// Un signal reçu pendant l'attente arrête un démarrage qui a échoué : sortie 1.
@@ -252,8 +253,7 @@ async function holdBeforeRestart(app: State): Promise<void> {
 		{ source: `startup/${app.step}`, delayMs: RESTART_DELAY_MS },
 		'démarrage impossible : nouvel essai après un redémarrage'
 	);
-	// Sans l'attendre : une fermeture bloquée ne doit pas empêcher la sortie.
-	void attempt(app, 'client', () => app.client.destroy());
+	closeAbandoned(app);
 	let timer: NodeJS.Timeout | undefined;
 	const delay = new Promise<void>((resolve) => {
 		timer = setTimeout(resolve, RESTART_DELAY_MS);
@@ -295,6 +295,7 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 		}),
 		step: 'health',
 		abandoned: false,
+		loginSettled: Promise.resolve(),
 		interactions: createPending(),
 		stopRequested,
 		requestStop,

@@ -246,12 +246,21 @@ export function fakeAppGuild({ permissions }: FakeStartupOptions = { permissions
 	return { guild, fetch, set };
 }
 
-/** Client dont la connexion réussit aussitôt, sauf si un test remplace `login`. */
+/**
+ * Client dont la connexion réussit aussitôt, sauf si un test remplace `login`.
+ * Comme dans discord.js, seul le premier `destroy` agit : une passerelle ouverte
+ * après lui le reste, et `isReady` ne le montre pas.
+ */
 export function fakeClient(guild: Guild) {
 	const events = new EventEmitter();
 	const shard = { status: Status.Connecting };
-	const state = { ready: false };
+	const state = { open: false, ready: false, destroyed: false };
+	/** La passerelle s'ouvre, sans que le client soit prêt. */
+	const openGateway = () => {
+		state.open = true;
+	};
 	const becomeReady = () => {
+		openGateway();
 		state.ready = true;
 		shard.status = Status.Ready;
 		events.emit('clientReady');
@@ -261,7 +270,10 @@ export function fakeClient(guild: Guild) {
 		return Promise.resolve(token);
 	});
 	const destroy = vi.fn(() => {
-		state.ready = false;
+		if (!state.destroyed) {
+			state.destroyed = true;
+			state.open = false;
+		}
 		return Promise.resolve();
 	});
 	const fetch = vi.fn((_guildId: string) => Promise.resolve(guild));
@@ -270,7 +282,7 @@ export function fakeClient(guild: Guild) {
 		destroy,
 		guilds: { fetch },
 		ws: { shards: new Collection([[0, shard]]) },
-		isReady: () => state.ready
+		isReady: () => state.ready && !state.destroyed
 	});
 	return {
 		client: client as unknown as Client,
@@ -279,6 +291,8 @@ export function fakeClient(guild: Guild) {
 		login,
 		destroy,
 		fetch,
-		becomeReady
+		openGateway,
+		becomeReady,
+		isOpen: () => state.open
 	};
 }
