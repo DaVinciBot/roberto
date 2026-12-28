@@ -1,20 +1,18 @@
-import { dueDay } from './dates.js';
+import { deadlineDay } from './dates.js';
 import { isOpen, PRIORITIES, type Day, type Task } from './task.js';
 
 const COLLATOR = new Intl.Collator('fr');
 
 /** Une tâche ouverte dont la fin, sinon le début, est passée. */
 export function isOverdue(task: Task, today: Day): boolean {
-	return (
-		isOpen(task.status) && task.due !== undefined && today > dueDay(task.due.end ?? task.due.start)
-	);
+	return isOpen(task.status) && task.due !== undefined && today > deadlineDay(task.due);
 }
 
 function compareDays(a: Task, b: Task): number {
 	if (!a.due || !b.due) {
 		return Number(!a.due) - Number(!b.due);
 	}
-	return dueDay(a.due.start).localeCompare(dueDay(b.due.start));
+	return deadlineDay(a.due).localeCompare(deadlineDay(b.due));
 }
 
 /** Plus la priorité presse, plus le rang est haut ; sans priorité, -1. */

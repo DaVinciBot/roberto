@@ -15,6 +15,8 @@ const DAY_MS = 86_400_000;
 const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 /** Une date-heure qui désigne un instant : elle porte `Z` ou un décalage. */
 const INSTANT = /T.*(?:Z|[+-]\d{2}:\d{2})$/;
+/** Une date-heure sans décalage : une heure murale de Paris. */
+const LOCAL = /T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 
 /** L'heure murale de Paris, portée par les champs UTC de la date rendue. */
 function parisWall(date: Date): Date {
@@ -44,6 +46,11 @@ export function hourOf(date: Date): number {
 /** Le jour à Paris d'une valeur Notion : jour seul ou date-heure. */
 export function dueDay(value: string): Day {
 	return INSTANT.test(value) ? dayOf(new Date(value)) : value.slice(0, 10);
+}
+
+/** Le jour qui fait l'échéance : la fin d'une période, sinon le début. */
+export function deadlineDay(due: Due): Day {
+	return dueDay(due.end ?? due.start);
 }
 
 /** Midi UTC : ajouter des jours ne fait jamais changer de date par erreur. */
@@ -128,24 +135,44 @@ function parisOffset(instant: number): number {
 	return parisWall(new Date(instant)).getTime() - instant;
 }
 
+/** Le décalage de Paris à une heure murale donnée. */
+function wallOffset(wall: number): number {
+	// Deux passes pour les changements d'heure : 2 h 30 sautée ou répétée prend +01:00.
+	return parisOffset(wall - parisOffset(wall));
+}
+
+/** L'heure murale de Paris d'une valeur Notion, ou rien pour un jour seul. */
+function wallOf(value: string): Date | undefined {
+	if (INSTANT.test(value)) {
+		return parisWall(new Date(value));
+	}
+	return LOCAL.test(value) ? new Date(`${value}Z`) : undefined;
+}
+
+/** L'instant désigné par une valeur Notion, ou rien pour un jour seul. */
+function instantOf(value: string): number | undefined {
+	if (INSTANT.test(value)) {
+		return Date.parse(value);
+	}
+	const wall = wallOf(value)?.getTime();
+	return wall === undefined ? undefined : wall - wallOffset(wall);
+}
+
 /** La même heure de Paris un autre jour, avec le décalage de ce jour-là. */
 function moveStart(start: string, day: Day): string {
-	if (!INSTANT.test(start)) {
+	const time = wallOf(start)?.toISOString().slice(11, 23);
+	if (time === undefined) {
 		return day;
 	}
-	const time = parisWall(new Date(start)).toISOString().slice(11, 23);
-	const wall = Date.parse(`${day}T${time}Z`);
-	// Deux passes : le premier décalage peut être celui d'avant le changement d'heure.
-	const offset = parisOffset(wall - parisOffset(wall));
-	const hours = String(offset / 3_600_000).padStart(2, '0');
+	const hours = String(wallOffset(Date.parse(`${day}T${time}Z`)) / 3_600_000).padStart(2, '0');
 	return `${day}T${time}+${hours}:00`;
 }
 
 /** Vrai si le début dépasse la fin ; au jour près dès que l'un des deux n'a pas d'heure. */
 function isAfter(start: string, end: string): boolean {
-	return INSTANT.test(start) && INSTANT.test(end)
-		? Date.parse(start) > Date.parse(end)
-		: dueDay(start) > dueDay(end);
+	const from = instantOf(start);
+	const to = instantOf(end);
+	return from !== undefined && to !== undefined ? from > to : dueDay(start) > dueDay(end);
 }
 
 /** Change le jour de début : l'heure reste, une fin dépassée disparaît. */

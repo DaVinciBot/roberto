@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	addDays,
 	dayOf,
+	deadlineDay,
 	dueDay,
 	hourOf,
 	moveDue,
@@ -44,6 +45,15 @@ describe('jour et heure à Paris', () => {
 		['2027-01-10T23:30:00', '2027-01-10']
 	])('lit le jour de Paris de %s', (value, expected) => {
 		expect(dueDay(value)).toBe(expected);
+	});
+});
+
+describe('deadlineDay', () => {
+	it('prend le jour de Paris de la fin, sinon du début', () => {
+		expect(deadlineDay({ start: '2027-01-10' })).toBe('2027-01-10');
+		expect(deadlineDay({ start: '2027-01-10', end: '2027-01-12T23:30:00.000Z' })).toBe(
+			'2027-01-13'
+		);
 	});
 });
 
@@ -110,6 +120,34 @@ describe('moveDue', () => {
 		const due = { start: '2027-01-10T14:00:00.000+01:00', end: '2027-01-15T12:00:00.000+01:00' };
 		expect(moveDue(due, '2027-01-15').end).toBeUndefined();
 		expect(moveDue(due, '2027-01-14').end).toBe(due.end);
+	});
+
+	it('garde une fin en `Z` plus tardive que le nouveau début', () => {
+		const due = { start: '2027-01-10T14:00:00.000+01:00', end: '2027-01-15T13:30:00.000Z' };
+		expect(moveDue(due, '2027-01-15')).toEqual({
+			start: '2027-01-15T14:00:00.000+01:00',
+			end: due.end
+		});
+	});
+
+	it('lit une date-heure sans décalage comme une heure de Paris', () => {
+		expect(moveDue({ start: '2027-01-10T14:00:00' }, '2027-07-15').start).toBe(
+			'2027-07-15T14:00:00.000+02:00'
+		);
+		const due = { start: '2027-01-10T14:00:00', end: '2027-01-15T13:30:00' };
+		expect(moveDue(due, '2027-01-15').end).toBeUndefined();
+		expect(moveDue(due, '2027-01-14').end).toBe(due.end);
+	});
+
+	it('garde le jour demandé pour une heure sautée au printemps', () => {
+		const { start } = moveDue({ start: '2027-01-10T02:30:00.000+01:00' }, '2027-03-28');
+		expect(start).toBe('2027-03-28T02:30:00.000+01:00');
+		expect(dueDay(start)).toBe('2027-03-28');
+	});
+
+	it("prend la seconde occurrence d'une heure répétée à l'automne", () => {
+		const { start } = moveDue({ start: '2027-01-10T02:30:00.000+01:00' }, '2027-10-31');
+		expect(start).toBe('2027-10-31T02:30:00.000+01:00');
 	});
 
 	it.each([

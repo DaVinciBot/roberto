@@ -36,6 +36,14 @@ describe('isOverdue', () => {
 		expect(isOverdue(task('a', { due }), today)).toBe(false);
 	});
 
+	it("lit le jour de Paris d'une fin avec heure", () => {
+		const start = '2026-12-20';
+		const late = { start, end: '2026-12-22T10:00:00.000+01:00' };
+		const onTime = { start, end: '2026-12-22T23:30:00.000Z' };
+		expect(isOverdue(task('a', { due: late }), today)).toBe(true);
+		expect(isOverdue(task('b', { due: onTime }), today)).toBe(false);
+	});
+
 	it("n'est jamais en retard sans échéance ni une fois finie", () => {
 		expect(isOverdue(task('a'), today)).toBe(false);
 		const due = { start: '2026-12-01' };
@@ -62,6 +70,29 @@ describe('compareTasks', () => {
 
 	it('trie retard, échéance, priorité, titre, puis tâches sans date', () => {
 		expect([...sorted].reverse().sort(compareTasks(today))).toEqual(sorted);
+	});
+
+	it('classe une période à sa date de fin', () => {
+		const periods = [
+			task('retard fini tôt', { due: { start: '2026-12-10', end: '2026-12-11' } }),
+			task('retard fini tard', { due: { start: '2026-12-01', end: '2026-12-20' } }),
+			task('finit tôt', { due: { start: '2026-12-28', end: '2026-12-29' } }),
+			task('jour seul', { due: { start: '2026-12-30' } }),
+			task('finit tard', { due: { start: '2026-12-24', end: '2027-01-10' } })
+		];
+		expect([...periods].reverse().sort(compareTasks(today))).toEqual(periods);
+	});
+
+	it("ne fait pas passer l'heure avant la priorité", () => {
+		const high = task('haute', {
+			due: { start: '2026-12-24T18:00:00.000+01:00' },
+			priority: 'Haute'
+		});
+		const low = task('basse', {
+			due: { start: '2026-12-24T08:00:00.000+01:00' },
+			priority: 'Basse'
+		});
+		expect([low, high].sort(compareTasks(today))).toEqual([high, low]);
 	});
 
 	it('départage deux titres identiques par identifiant', () => {
