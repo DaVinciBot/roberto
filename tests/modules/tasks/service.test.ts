@@ -83,6 +83,58 @@ describe('créer', () => {
 	});
 });
 
+describe('tâche créée mais illisible', () => {
+	const unreadable = () =>
+		Object.assign(new DataError('tâche créée mais illisible', 'created_unreadable'), {
+			pageId: 'page-7',
+			cause: new TransientError('titre confidentiel', 'request_timeout')
+		});
+
+	async function failedCreation(answer: (h: Awaited<ReturnType<typeof loaded>>) => void) {
+		const h = await loaded();
+		const error = unreadable();
+		h.store.fail('create', error);
+		answer(h);
+		const creation = h.service.create('42', { title: 'T', assigneeIds: ['m'], poleIds: [] });
+		await expect(creation).rejects.toBe(error);
+		return h;
+	}
+
+	it('relit la page et prévient ses assignés, sans retarder la réponse', async () => {
+		let held = { release: (): void => undefined };
+		const h = await failedCreation((h) => {
+			h.store.edit('page-7', { assigneeIds: ['m'] });
+			held = h.store.hold('get');
+		});
+		expect(h.assigned).not.toHaveBeenCalled();
+
+		held.release();
+		await settle();
+
+		expect(h.assigned).toHaveBeenCalledWith(h.cache.get('page-7'), ['m'], '42');
+		expect(h.cache.get('page-7')?.assigneeIds).toEqual(['m']);
+		expect(h.warn).toHaveBeenCalledWith(
+			{ err: { name: 'TransientError', code: 'request_timeout' } },
+			'tâches : tâche créée mais illisible'
+		);
+	});
+
+	it("absorbe l'échec de la seconde lecture", async () => {
+		const h = await failedCreation((h) => {
+			h.store.fail('get', new TransientError('titre confidentiel'));
+		});
+		await settle();
+
+		expect(h.assigned).not.toHaveBeenCalled();
+		expect(h.store.count('get')).toBe(1);
+		expect(h.warn).toHaveBeenCalledWith(
+			{ err: { name: 'TransientError' } },
+			'tâches : tâche illisible non relue'
+		);
+		expect(JSON.stringify(h.warn.mock.calls)).not.toContain('confidentiel');
+	});
+});
+
 describe('modifier', () => {
 	const start = task('a', {
 		title: 'Avant',

@@ -59,6 +59,8 @@ describe('autocomplétion de /compte associer', () => {
 	});
 });
 
+const RAPPELS_OPTIONS = ['actif', 'heure', 'avant', 'retard', 'destination', 'assignation'];
+
 describe('commande /compte', () => {
 	it('déclare ses commandes, masquées, avec des options des locales', async () => {
 		const { module, i18n } = await createCompteHarness();
@@ -81,6 +83,22 @@ describe('commande /compte', () => {
 					expect.objectContaining({
 						name: 'retirer',
 						options: [expect.objectContaining({ name: 'membre', type: 6, required: true })]
+					})
+				]
+			}),
+			expect.objectContaining({
+				name: 'rappels',
+				default_member_permissions: '0',
+				options: [
+					expect.objectContaining({
+						name: 'bureau',
+						options: RAPPELS_OPTIONS.map((name): unknown => expect.objectContaining({ name }))
+					}),
+					expect.objectContaining({
+						name: 'moi',
+						options: [...RAPPELS_OPTIONS, 'reinitialiser'].map((name): unknown =>
+							expect.objectContaining({ name })
+						)
 					})
 				]
 			}),
@@ -143,7 +161,7 @@ describe('commande /compte', () => {
 			'menu status',
 			'modal edit'
 		]);
-		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux']);
+		expect(module.jobs.map((job) => job.name)).toEqual(['sync', 'tableaux', 'rappels']);
 	});
 });
 

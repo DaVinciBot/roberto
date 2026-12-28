@@ -143,6 +143,41 @@ function createReader({ store, cache, logger }: ServiceDeps) {
 	return { keep, current, refreshed };
 }
 
+/** Après une création faite mais illisible. */
+function createRereader(
+	{ store, cache, logger }: ServiceDeps,
+	keep: ReturnType<typeof createReader>['keep'],
+	emit: (task: Task, notionIds: readonly string[], actorId: string) => void
+) {
+	/**
+	 * La page existe : une seconde lecture, sans retarder la réponse, prévient ses assignés.
+	 * Au mieux : si elle échoue aussi, ils ne le sont pas.
+	 */
+	async function reread(error: unknown, actorId: string): Promise<void> {
+		if (!(error instanceof DataError && error.code === CREATED_UNREADABLE)) {
+			return;
+		}
+		const cause = describeError('cause' in error ? error.cause : error);
+		logger.warn({ err: cause }, 'tâches : tâche créée mais illisible');
+		const pageId = 'pageId' in error ? error.pageId : undefined;
+		if (typeof pageId !== 'string') {
+			return;
+		}
+		try {
+			const known = cache.get(pageId);
+			const found = await store.get(pageId);
+			const task = found && (await keep(pageId, known, found));
+			if (task && task.assigneeIds.length > 0) {
+				emit(task, task.assigneeIds, actorId);
+			}
+		} catch (failure) {
+			logger.warn({ err: describeError(failure) }, 'tâches : tâche illisible non relue');
+		}
+	}
+
+	return reread;
+}
+
 function createWriter(deps: ServiceDeps) {
 	const { store, cache, audit, logger } = deps;
 	const { keep, current, refreshed } = createReader(deps);
@@ -161,6 +196,7 @@ function createWriter(deps: ServiceDeps) {
 		} catch (error) {
 			// Écriture ambiguë (TransientError mais appliquée) : la relecture la montrera,
 			// sans prévenir les nouveaux assignés.
+			void createRereader(deps, keep, assigned.emit)(error, entry.actorId);
 			return { error, entry: failureEntry(entry, error) };
 		}
 		let latest = task;

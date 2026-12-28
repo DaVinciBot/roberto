@@ -199,5 +199,72 @@
 		"kept": "Rien n'est changé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
 		"noAnswer": "Notion ne répond pas. La modification n'est peut-être pas enregistrée : regarde la fiche avant de réessayer. Ta saisie est gardée 15 minutes.",
 		"lost": "Cette saisie n'est plus disponible. Ouvre la fiche de la tâche, vérifie ce qui a été enregistré, puis recommence si besoin."
+	},
+	"rappels": {
+		"description": "Régler les rappels de tâches",
+		"bureau": "Les rappels communs à tout le bureau",
+		"moi": "Tes rappels à toi",
+		"option": {
+			"actif": "Activer les rappels",
+			"heure": "Heure d'envoi à Paris, de 0 à 23",
+			"avant": "Jours avant l'échéance, par exemple 1,0 (0 : le jour même), ou jamais",
+			"retard": "Jours de relance en retard, par exemple lundi,jeudi, ou jamais",
+			"destination": "Où recevoir les rappels",
+			"assignation": "Prévenir quand quelqu'un d'autre te confie une tâche",
+			"reinitialiser": "Revenir aux réglages du bureau"
+		},
+		"choice": { "dm": "Message privé", "channel": "Salon du pôle", "both": "Les deux" },
+		"destination": {
+			"dm": "message privé",
+			"channel": "salon du pôle",
+			"both": "message privé et salon du pôle"
+		},
+		"weekdays": {
+			"monday": "le lundi",
+			"tuesday": "le mardi",
+			"wednesday": "le mercredi",
+			"thursday": "le jeudi",
+			"friday": "le vendredi",
+			"saturday": "le samedi",
+			"sunday": "le dimanche"
+		},
+		"line": {
+			"enabled": "Activés : {{value}}",
+			"hour": "Heure : {{hour}} h, à Paris",
+			"before": "Avant l'échéance : {{value}}",
+			"late": "En retard : {{value}}",
+			"destination": "Destination : {{value}}",
+			"assignment": "Prévenir d'une assignation : {{value}}"
+		},
+		"yes": "oui",
+		"no": "non",
+		"never": "jamais",
+		"sameDay": "le jour même",
+		"eve": "la veille",
+		"daysAhead_one": "{{count}} jour avant",
+		"daysAhead_other": "{{count}} jours avant",
+		"bureauTitle": "**Rappels du bureau**",
+		"mineTitle": "**Tes rappels**",
+		"own": "(ton réglage)",
+		"fromBureau": "(réglage du bureau)",
+		"bureauDisabled": "Rien ne part tant qu'ils sont désactivés.",
+		"disabledByBureau": "Les rappels sont désactivés pour tout le bureau : rien ne part, quels que soient tes réglages. `/rappels bureau actif:True` les active.",
+		"saved": "C'est noté.",
+		"unlinked": "Ton compte Discord n'est pas associé à un compte Notion : lance `/compte associer`, puis recommence.",
+		"badHour": "« heure » va de 0 à 23, par exemple `9` ou `18`. Rien n'est changé.",
+		"badDays": "Je ne comprends pas « avant ». Donne des nombres de jours de 0 à 60, séparés par des virgules, par exemple `1,0` (la veille et le jour même) ou `7,1`, ou bien `jamais`. Rien n'est changé.",
+		"badWeekdays": "Je ne comprends pas « retard ». Donne des jours de la semaine, par exemple `lundi` ou `lundi,jeudi`, ou bien `jamais`. Rien n'est changé."
+	},
+	"reminder": {
+		"title": "Tes rappels",
+		"mention": "{{member}}, tes rappels :",
+		"today": "aujourd'hui",
+		"tomorrow": "demain",
+		"others_one": "et {{count}} autre : lance `/taches` pour tout voir.",
+		"others_other": "et {{count}} autres : lance `/taches` pour tout voir.",
+		"stale": "Notion ne répond pas : ces données datent de {{time}}.",
+		"assigned": "On t'a confié une tâche.",
+		"assignedMention": "{{member}}, on t'a confié une tâche.",
+		"closedDms": "{{member}}, je n'arrive pas à t'écrire en message privé : tu ne reçois pas tes rappels. Autorise les messages privés venant de ce serveur, ou lance `/rappels moi destination:Salon du pôle`."
 	}
 }

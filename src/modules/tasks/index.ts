@@ -8,6 +8,7 @@ import { createBoards } from './boards.js';
 import { createTaskCache } from './cache.js';
 import { createCompteCommand } from './commands/compte.js';
 import { createFromMessageCommand } from './commands/creerDepuisMessage.js';
+import { createRappelsCommand } from './commands/rappels.js';
 import { createTableauCommand } from './commands/tableau.js';
 import { createTacheCommand } from './commands/tache.js';
 import { createTachesCommand } from './commands/taches.js';
@@ -29,6 +30,7 @@ import { createStatusMenu } from './interactions/menus/status.js';
 import { createCreateModal } from './interactions/modals/create.js';
 import { createEditModal } from './interactions/modals/edit.js';
 import { createBoardsJob } from './jobs/boards.js';
+import { createReminders } from './jobs/reminders.js';
 import { createSyncJob } from './jobs/sync.js';
 import fr from './locales/fr.json' with { type: 'json' };
 import type { TasksRepository } from './repository.js';
@@ -132,18 +134,22 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 	const creation = createCreation(shared);
 	const consultation = createConsultation({ ...shared, store });
 	const allowedCategoryIds = config.boardCategoryIds;
+	const reminders = createReminders({ ...deps, cache, accounts, boards });
+	services.service.onAssigned(reminders.assigned);
+	const { settings } = deps.repository;
 
 	return {
 		name: 'tasks',
 		locales: { fr },
 		commands: [
 			createCompteCommand({ accounts, cache, bureauRoleId }),
+			createRappelsCommand({ settings, accounts, audit: deps.audit }),
 			createTableauCommand({ boards, cache, allowedCategoryIds }),
 			...creation.commands,
 			...consultation.commands
 		],
 		components: [...creation.components, ...consultation.components],
-		jobs: [createSyncJob({ cache }).job, createBoardsJob({ boards, cache })],
+		jobs: [createSyncJob({ cache }).job, createBoardsJob({ boards, cache }), reminders.job],
 		async start(guild) {
 			const missing = await store.checkSchema();
 			if (missing.length > 0) {
@@ -155,7 +161,10 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 			await accounts.load();
 			await cache.load();
 			await boards.start(guild);
+			reminders.start(guild);
 		},
-		stop: () => boards.stop()
+		stop: async () => {
+			await Promise.all([reminders.stop(), boards.stop()]);
+		}
 	};
 }
