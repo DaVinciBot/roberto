@@ -31,12 +31,12 @@ Discord** : fais-le dans Notion.
 
 ### Les échéances comprises
 
-| Tu écris                     | Roberto comprend                                        |
-| ---------------------------- | ------------------------------------------------------- |
-| `aujourd'hui`, `demain`      | le jour même, le lendemain                              |
-| `lundi` … `dimanche`         | le prochain, jamais aujourd'hui                         |
-| `15/01`                      | le prochain 15 janvier                                  |
-| `15/01/2027` ou `2027-01-15` | cette date précise                                      |
+| Tu écris                     | Roberto comprend                |
+| ---------------------------- | ------------------------------- |
+| `aujourd'hui`, `demain`      | le jour même, le lendemain      |
+| `lundi` … `dimanche`         | le prochain, jamais aujourd'hui |
+| `15/01`                      | le prochain 15 janvier          |
+| `15/01/2027` ou `2027-01-15` | cette date précise              |
 
 Une date passée est refusée. L'heure est celle de Paris.
 
