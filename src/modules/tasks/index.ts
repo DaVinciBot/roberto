@@ -37,7 +37,7 @@ import fr from './locales/fr.json' with { type: 'json' };
 import type { TasksRepository } from './repository.js';
 import { createTaskService } from './service.js';
 import type { TaskStore } from './store.js';
-import { createWatch } from './watch.js';
+import { createActionWatch, createWatch } from './watch.js';
 
 declare module '../../core/i18n.js' {
 	interface LocaleResources {
@@ -134,9 +134,9 @@ export function createTasksModule(config: TasksConfig, deps: TasksDeps): ModuleD
 	const { accounts, cache, boards } = services;
 	const { alerter, now } = deps;
 	const outages = {
-		create: createWatch(deps, 'tasks/create'),
-		status: createWatch(deps, 'tasks/status'),
-		edit: createWatch(deps, 'tasks/edit'),
+		create: createActionWatch(deps, 'tasks/create'),
+		status: createActionWatch(deps, 'tasks/status'),
+		edit: createActionWatch(deps, 'tasks/edit'),
 		description: createWatch(deps, 'tasks/fiche')
 	};
 	const shared = { ...services, alerter, logger, now, outages };

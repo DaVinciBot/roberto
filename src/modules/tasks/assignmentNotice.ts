@@ -16,7 +16,9 @@ export interface NoticeDeps {
 	readonly repository: Pick<TasksRepository, 'settings'>;
 	readonly accounts: Pick<Accounts, 'discordIdOf'>;
 	readonly delivery: Delivery;
-	readonly watch: Watch;
+	readonly watch: Pick<Watch, 'failed'>;
+	/** Un avis est parti : la panne finit si rien n'a échoué en chemin. */
+	readonly sent: () => void;
 	readonly t: Translate;
 	readonly now: () => Date;
 	/** L'arrêt a commencé : plus rien ne part. */
@@ -65,7 +67,6 @@ export async function sendNotices(deps: NoticeDeps, assignment: Assignment): Pro
 			return;
 		}
 		let sent = false;
-		let failed = false;
 		for (const notionId of notionIds) {
 			const discordId = accounts.discordIdOf(notionId);
 			if (discordId === undefined || discordId === actorId) {
@@ -74,12 +75,11 @@ export async function sendNotices(deps: NoticeDeps, assignment: Assignment): Pro
 			try {
 				sent = (await notify(deps, assignment, { discordId, bureau })) || sent;
 			} catch (error) {
-				failed = true;
 				watch.failed(error, { message, userId: discordId });
 			}
 		}
-		if (sent && !failed) {
-			watch.ended();
+		if (sent) {
+			deps.sent();
 		}
 	} catch (error) {
 		watch.failed(error, { message, taskId: task.id });

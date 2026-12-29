@@ -179,6 +179,29 @@ describe('rappels', () => {
 		]);
 	});
 
+	it('un avis parti, mais dont une étape a échoué, ne clôt pas la panne', async () => {
+		const h = await harness();
+		h.clock.now = new Date(NINE);
+		const { clear } = h.repository.dmFailures;
+		const assign = async () => {
+			await h.command('tache', { titre: 'T', assigne: BOB.discordId });
+			await settle();
+			later(h, 20);
+		};
+		h.repository.dmFailures.clear = () => Promise.reject(refused());
+		await assign();
+		await assign();
+		await assign();
+		expect(h.dm(BOB.discordId).messages).toHaveLength(3);
+		expect(h.webhook.kinds()).toEqual(['tasks/avis DataError 42501']);
+
+		h.repository.dmFailures.clear = clear;
+		await assign();
+		h.repository.dmFailures.clear = () => Promise.reject(refused());
+		await assign();
+		expect(h.webhook.kinds()).toHaveLength(2);
+	});
+
 	it("n'attend pas l'alerte pour servir les autres", async () => {
 		const h = await harness();
 		h.dm().fail(apiError(50013));
@@ -374,23 +397,24 @@ describe('Notion muet pendant une action', () => {
 		['create', 'create', (h) => h.slash({ titre: 'SECRET' })],
 		['edit', 'update', edit],
 		['status', 'update', (h) => h.click('tasks:status:a:Terminée')]
-	])('%s : une alerte par panne, sans contenu', async (source, method, act) => {
+	])('%s : chaque échec alerte, au plus toutes les 15 minutes', async (source, method, act) => {
 		const h = await harness();
-		for (let index = 0; index < 5; index += 1) {
+		const kind = `tasks/${source} TransientError 503`;
+		for (let index = 0; index < 2; index += 1) {
 			h.store.fail(method, down());
 			await act(h);
-			later(h, 20);
+			later(h, 5);
 		}
-		expect(h.webhook.kinds()).toEqual([`tasks/${source} TransientError 503`]);
-		// Chaque échec est au journal, avec la personne.
-		expect(h.output().split(`"userId":"${ACTOR}","err"`).length).toBeGreaterThanOrEqual(5);
+		expect(h.webhook.kinds()).toEqual([kind]);
 
-		await act(h);
+		// Rien n'a réussi entre-temps : ce nouvel échec se voit quand même.
 		later(h, 20);
-		h.store.edit('a', { status: 'En cours' });
 		h.store.fail(method, down());
 		await act(h);
-		expect(h.webhook.kinds()).toHaveLength(2);
+
+		expect(h.webhook.kinds()).toEqual([kind, kind]);
+		// Chaque échec est au journal, avec la personne.
+		expect(h.output().split(`"userId":"${ACTOR}"`).length - 1).toBeGreaterThanOrEqual(3);
 		expect(`${h.webhook.received().join()}${h.output()}`).not.toMatch(/SECRET|confidentiel/);
 	});
 

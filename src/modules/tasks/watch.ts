@@ -31,6 +31,20 @@ export interface Watch {
 	ended(message?: string): void;
 }
 
+/**
+ * Pour une action : rien ne dit quand elle remarcherait. Chaque échec est donc signalé
+ * comme une panne à lui seul, et l'alerteur limite les répétitions.
+ */
+export function createActionWatch(deps: WatchDeps, source: string): Pick<Watch, 'failed'> {
+	const watch = createWatch(deps, source);
+	return {
+		failed(error, context) {
+			watch.failed(error, context);
+			watch.ended();
+		}
+	};
+}
+
 export function createWatch({ alerter, logger, now }: WatchDeps, source: string): Watch {
 	/** Les sortes déjà signalées dans cette panne, ce jour-là : nom et code. */
 	const reported = new Set<string>();

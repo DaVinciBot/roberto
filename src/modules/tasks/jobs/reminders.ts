@@ -101,8 +101,8 @@ function createRun(engine: Engine, pass: (guild: Guild) => Promise<boolean>, out
 
 type Outage = ReturnType<typeof createOutage>;
 
-/** La panne des rappels, et si le passage en cours a eu un échec. */
-function createOutage(watch: Watch) {
+/** Une panne, et si le travail en cours (un passage, un avis) a eu un échec. */
+function createOutage(watch: Watch, recovered?: string) {
 	let failing = false;
 	return {
 		begin: (): void => {
@@ -114,7 +114,7 @@ function createOutage(watch: Watch) {
 		},
 		end: (): void => {
 			if (!failing) {
-				watch.ended('tâches : rappels rétablis');
+				watch.ended(recovered);
 			}
 		}
 	};
@@ -137,7 +137,10 @@ function jobOf(run: () => Promise<void>): JobDefinition {
 }
 
 export function createReminders(deps: RemindersDeps) {
-	const outage = createOutage(createWatch(deps, 'tasks/envoi-rappels'));
+	const outage = createOutage(
+		createWatch(deps, 'tasks/envoi-rappels'),
+		'tâches : rappels rétablis'
+	);
 	const noticeWatch = createWatch(deps, 'tasks/avis');
 	let guild: Guild | undefined;
 	let closed = false;
@@ -152,8 +155,12 @@ export function createReminders(deps: RemindersDeps) {
 		attempts: createAttempts({ ...deps, watch: outage, reminders: deps.repository.reminders }),
 		isClosed
 	};
-	const delivery = createDelivery({ ...deps, watch: noticeWatch });
-	const notices: NoticeDeps = { ...deps, watch: noticeWatch, delivery, isClosed };
+	/** Une remise signale certains échecs sans les lever : chaque avis suit les siens. */
+	const noticeDeps = (): NoticeDeps => {
+		const watch = createOutage(noticeWatch);
+		const delivery = createDelivery({ ...deps, watch });
+		return { ...deps, watch, delivery, isClosed, sent: watch.end };
+	};
 	const checks = createChecks(engine);
 	const run = createRun(engine, createPass(engine, checks), outage);
 
@@ -179,7 +186,7 @@ export function createReminders(deps: RemindersDeps) {
 		},
 		assigned: (task: Task, notionIds: readonly string[], actorId: string): void => {
 			if (!closed && guild) {
-				void track(sendNotices(notices, { guild, task, notionIds, actorId }));
+				void track(sendNotices(noticeDeps(), { guild, task, notionIds, actorId }));
 			}
 		}
 	};

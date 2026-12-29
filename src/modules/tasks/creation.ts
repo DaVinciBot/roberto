@@ -39,8 +39,10 @@ export interface CreationDeps {
 	readonly alerter: Alerter;
 	readonly logger: Logger;
 	readonly now: () => Date;
-	/** Notion muet pendant une action : une alerte par panne. Ses refus alertent chacun. */
-	readonly outages: Readonly<Record<'create' | 'status' | 'edit' | 'description', Watch>>;
+	/** Notion muet pendant une action, ou pour une description. Ses refus alertent à part. */
+	readonly outages: Readonly<Record<'create' | 'status' | 'edit', Pick<Watch, 'failed'>>> & {
+		readonly description: Watch;
+	};
 }
 
 type Answered = ChatInputCommandInteraction | ModalSubmitInteraction;
@@ -144,7 +146,6 @@ export async function createFromDraft(
 		await replyUncreated(deps, interaction, { error, draft }, t);
 		return;
 	}
-	deps.outages.create.ended();
 	const context = { accounts, members: cache.members(), poles: cache.poles() };
 	const { content, components } = confirmation(task, context, t);
 	await interaction.followUp({

@@ -233,7 +233,6 @@ export async function changeStatus(
 		await replyUnchanged(deps, interaction, { taskId, error }, t);
 		return;
 	}
-	deps.outages.status.ended();
 	const message = await cardMessage(deps, task, t, { reread: true });
 	if (outcome.moved) {
 		message.content = [t('tasks:cancel.moved'), message.content].filter(Boolean).join('\n');

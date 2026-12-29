@@ -75,7 +75,6 @@ async function save(
 		await replyUnsaved(deps, interaction, { error, request }, t);
 		return;
 	}
-	deps.outages.edit.ended();
 	const message = await cardMessage(deps, task, t, { reread: true });
 	const note = t(outcome.unchanged ? 'tasks:edit.unchanged' : 'tasks:edit.done');
 	const content = [note, message.content].filter(Boolean).join('\n');
