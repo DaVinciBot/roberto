@@ -237,7 +237,10 @@ describe('redémarrage au milieu des rappels', () => {
 		expect(received(world)).toEqual([1, 0, 0]);
 
 		// Le processus meurt : ses minuteurs avec lui, et la requête n'aboutit jamais.
+		const diedAt = new Date();
 		vi.clearAllTimers();
+		// `clearAllTimers` remet aussi l'horloge à la date réelle.
+		vi.setSystemTime(diedAt);
 		await world.restart();
 		await world.minutes(3);
 
