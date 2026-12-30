@@ -30,17 +30,17 @@
 
 Le détail est dans [`docs/exploitation.md`](docs/exploitation.md).
 
-- [ ] Essayer le bot sur un serveur de test : démarrage, `/health`, arrêt, alerte
+- [x] Essayer le bot sur un serveur de test : démarrage, `/health`, arrêt, alerte
 - [x] PR dans `Supabased` : schéma `roberto`, droits, types
 - [x] Publier les types, puis les utiliser dans `src/adapters/supabase/database.ts`
-- [ ] PR vers `staging` : CI, conteneur et analyse au vert
-- [ ] GitHub : secrets, environnements, branche `staging`, protection des branches, accès à l'image
-- [ ] Sous-domaines, règles Caddy et réglage de `journald` sur le VPS
-- [ ] Applications Discord de staging et de production
-- [ ] Premier déploiement, puis contrôle de ce que Watchtower conserve
-- [ ] Provoquer une alerte en staging
+- [x] PR vers `staging` : CI, conteneur et analyse au vert
+- [x] GitHub : secrets, environnements, branche `staging`, protection des branches, accès à l'image
+- [x] Sous-domaines, règles Caddy et réglage de `journald` sur le VPS
+- [x] Applications Discord de staging et de production
+- [x] Premier déploiement, puis contrôle de ce que Watchtower conserve
+- [x] Provoquer une alerte en staging
 - [ ] [Vérifications restantes](docs/exploitation.md#ce-qui-reste-à-vérifier)
-- [ ] PR dans `Supabased` : tables des tâches, puis leurs types publiés à la place des types provisoires
+- [x] PR dans `Supabased` : tables des tâches, puis leurs types publiés à la place des types provisoires
 - [ ] Intégrations Notion, identifiants des bases et `secrets/notion_token`
 - [ ] Staging : [vérifier les tâches](docs/exploitation.md#staging-les-tâches)
 - [ ] Production : [premier lancement](docs/exploitation.md#premier-lancement) avec le bureau
