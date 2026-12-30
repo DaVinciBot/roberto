@@ -46,6 +46,7 @@ export function createFromMessageCommand(deps: CreationDeps): CommandDefinition 
 		kind: 'message',
 		name: 'Créer une tâche',
 		description: "Crée une tâche à partir d'un message",
+		descriptionKey: 'tasks:message.description',
 		access: { anyOf: ['bureau'] },
 		botPermissions: {},
 		intents: { Guilds: 'Remplacer les mentions du titre par les noms des salons et des rôles.' },

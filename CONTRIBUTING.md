@@ -140,7 +140,8 @@ export const bonjour = defineCommand({
 });
 ```
 
-- `description` s'adresse aux mainteneurs ; `descriptionKey` désigne le texte que Discord montre.
+- `description` s'adresse aux mainteneurs ; `descriptionKey` désigne le texte que Discord et `/help` montrent.
+- `/help` se construit seul : signature, rôle et options viennent de la déclaration, rien n'est à y ajouter.
 - `botPermissions` dit pourquoi chaque permission est demandée. Une permission absente du catalogue
   [`src/core/permissions.ts`](src/core/permissions.ts) s'y ajoute, avec son nom français dans
   [`src/core/locales/fr.json`](src/core/locales/fr.json).
@@ -169,7 +170,7 @@ export const bonjourModule: ModuleDefinition = {
 ```
 
 **Le branchement**, à un seul endroit : dans [`src/wiring.ts`](src/wiring.ts), ajoute `bonjourModule` à la liste
-que renvoie `buildModules`. Ses textes sont chargés depuis `locales`, sous le nom du module.
+`modules` de `buildModules`. Ses textes sont chargés depuis `locales`, sous le nom du module.
 
 **Le test**, dans `tests/modules/bonjour/bonjour.test.ts`. Il passe par le routeur, avec la seule permission déclarée.
 

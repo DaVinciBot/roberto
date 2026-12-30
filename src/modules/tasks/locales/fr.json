@@ -88,6 +88,9 @@
 	"tache": {
 		"description": "Créer une tâche dans Notion"
 	},
+	"message": {
+		"description": "Créer une tâche à partir d'un message : sa première ligne devient le titre, et son lien est ajouté"
+	},
 	"create": {
 		"done": "Tâche créée : {{title}}",
 		"due": "Échéance : {{date}}",

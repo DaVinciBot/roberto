@@ -10,14 +10,14 @@ const key = 'bonjour:salut' as Parameters<Translate>[0];
 describe('buildModules', () => {
 	const deps = { ...moduleDeps, t: (name: string) => name };
 
-	it("n'active aucun module sans bloc de configuration", () => {
+	it("n'active que l'aide sans bloc de configuration", () => {
 		const { tasks: _tasks, ...bare } = config;
 
-		expect(buildModules(bare, deps)).toEqual([]);
+		expect(buildModules(bare, deps).map((module) => module.name)).toEqual(['help']);
 	});
 
 	it('active les tâches avec leur bloc', () => {
-		expect(buildModules(config, deps).map((module) => module.name)).toEqual(['tasks']);
+		expect(buildModules(config, deps).map((module) => module.name)).toEqual(['tasks', 'help']);
 	});
 });
 

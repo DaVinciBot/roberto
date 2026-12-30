@@ -3,6 +3,7 @@ import { createNotionStore } from './adapters/notion/store.js';
 import { createSupabase } from './adapters/supabase/client.js';
 import type { Config, TasksConfig } from './core/config.js';
 import type { ModuleDefinition, ModuleDeps } from './discord/definitions.js';
+import { createHelpModule } from './modules/help/index.js';
 import { PRIORITIES, STATUSES } from './modules/tasks/domain/task.js';
 import { createTasksModule } from './modules/tasks/index.js';
 import { createTasksRepository } from './modules/tasks/repository.js';
@@ -28,5 +29,9 @@ function tasksModule(config: Config, tasks: TasksConfig, deps: ModuleDeps): Modu
 /** Modules actifs : commandes, permissions et documentation en sont dérivées. */
 export function buildModules(config: Config, deps: ModuleDeps): ModuleDefinition[] {
 	const { tasks } = config;
-	return tasks ? [tasksModule(config, tasks, deps)] : [];
+	const modules = tasks ? [tasksModule(config, tasks, deps)] : [];
+	const help: ModuleDefinition = createHelpModule(() =>
+		[...modules, help].flatMap(({ commands }) => commands)
+	);
+	return [...modules, help];
 }

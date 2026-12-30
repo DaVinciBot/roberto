@@ -1,0 +1,7 @@
+{
+	"description": "Expliquer les commandes de Roberto",
+	"title": "Les commandes de Roberto",
+	"legend": "`<obligatoire>` `[facultatif]`",
+	"message": "« {{name}} » (clic droit sur un message, « Applications »)",
+	"option": "- `{{name}}` : {{description}}"
+}

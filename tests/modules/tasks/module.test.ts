@@ -328,7 +328,7 @@ describe('wiring', () => {
 
 		const modules = buildModules(config, { ...moduleDeps, t: (key) => key });
 
-		expect(modules.map((module) => module.name)).toEqual(['tasks']);
+		expect(modules.map((module) => module.name)).toEqual(['tasks', 'help']);
 		expect(send).not.toHaveBeenCalled();
 	});
 });

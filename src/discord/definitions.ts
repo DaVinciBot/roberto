@@ -55,13 +55,13 @@ interface Described extends Declared {
 
 interface CommandBase extends Described {
 	readonly name: string;
+	/** Texte des locales montré par `/help` et, pour une commande slash, par Discord. */
+	readonly descriptionKey: TranslationKey;
 	readonly access: AccessRule;
 }
 
 export interface SlashCommandDefinition extends CommandBase {
 	readonly kind: 'slash';
-	/** Description que Discord montre, tirée des locales. */
-	readonly descriptionKey: TranslationKey;
 	/** Ajoute les options de la commande. */
 	readonly build?: (builder: SlashCommandBuilder, t: Translate) => void;
 	execute(interaction: ChatInputCommandInteraction, ctx: InteractionContext): Promise<void>;

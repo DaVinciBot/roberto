@@ -4,6 +4,8 @@ Roberto note et suit les tâches du bureau depuis Discord. Les tâches restent d
 voit de l'autre (compte une à deux minutes pour un changement fait dans Notion). Ses commandes sont réservées au rôle du
 bureau.
 
+`/help` explique toutes les commandes : comment les écrire, ce qu'elles font et leurs options.
+
 ## Avant de commencer : associer ton compte
 
 `/compte associer membre:… notion:…` relie une personne du serveur à son compte Notion, à choisir dans la liste. N'importe
