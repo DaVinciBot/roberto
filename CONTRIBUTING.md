@@ -40,13 +40,14 @@ mkdir secrets
 
 Dans `.env`, remplace les valeurs factices. Chaque variable y est expliquée.
 
-Crée ensuite trois fichiers **avec un éditeur de texte**, sans extension, un secret par fichier :
+Crée ensuite les fichiers **avec un éditeur de texte**, sans extension, un secret par fichier :
 
 | Fichier                             | Contenu                        |
 | ----------------------------------- | ------------------------------ |
 | `secrets/discord_token`             | Jeton du bot de test           |
 | `secrets/supabase_service_role_key` | Clé secrète de la base locale  |
 | `secrets/alert_webhook_url`         | Adresse complète du webhook    |
+| `secrets/notion_token`              | Jeton Notion, avec le module   |
 
 `.env` et `secrets/` sont ignorés par git. Un secret ne va **jamais** dans une variable d'environnement (le bot refuse de
 démarrer), ni dans une commande, une issue ou une conversation. S'il est sorti, [change-le](docs/exploitation.md#10-changer-un-secret).
@@ -60,6 +61,11 @@ Le schéma `roberto` vient d'une migration du dépôt `Supabased`. Démarre la b
 
 **Sans accès à ce dépôt**, mets l'adresse ci-dessus et n'importe quel texte comme clé. Le bot démarre et fonctionne ;
 seules les alertes ne sont pas enregistrées en base (`alerte non transmise`, destination `supabase`).
+
+Les essais du dépôt des tâches sur la base locale sont ignorés sans `SUPABASE_TEST_URL` (adresse de l'API locale) et
+`SUPABASE_TEST_KEY` (sa clé secrète), à définir dans le terminal avant `pnpm test`. **Ils effacent les tables des
+tâches**, et refusent toute adresse qui n'est pas locale. Lance-les quand `src/modules/tasks/data/` ou la migration
+change : eux seuls montrent que la base se comporte comme son double en mémoire.
 
 ## 5. Lancer et arrêter
 
@@ -153,21 +159,17 @@ declare module '../../core/i18n.js' {
 	}
 }
 
-export const bonjourLocales = { fr };
-
 export const bonjourModule: ModuleDefinition = {
 	name: 'bonjour',
+	locales: { fr },
 	commands: [bonjour],
 	components: [],
 	jobs: []
 };
 ```
 
-**Le branchement**, à deux endroits :
-
-- dans [`src/wiring.ts`](src/wiring.ts), `buildModules()` renvoie `[bonjourModule]` ;
-- dans [`src/main.ts`](src/main.ts), `createI18n({})` devient `createI18n({ bonjour: bonjourLocales })`. Rien ne le
-  vérifie à la compilation : sans cela, le membre lit la clé au lieu du texte.
+**Le branchement**, à un seul endroit : dans [`src/wiring.ts`](src/wiring.ts), ajoute `bonjourModule` à la liste
+que renvoie `buildModules`. Ses textes sont chargés depuis `locales`, sous le nom du module.
 
 **Le test**, dans `tests/modules/bonjour/bonjour.test.ts`. Il passe par le routeur, avec la seule permission déclarée.
 
@@ -176,7 +178,7 @@ import { describe, expect, it } from 'vitest';
 import { createI18n } from '../../../src/core/i18n.js';
 import { createLogger } from '../../../src/core/logger.js';
 import { createRouter } from '../../../src/discord/router.js';
-import { bonjourLocales, bonjourModule } from '../../../src/modules/bonjour/index.js';
+import { bonjourModule } from '../../../src/modules/bonjour/index.js';
 import { BUREAU_ROLE_ID, fakeInteraction, GUILD_ID } from '../../support/discord.js';
 
 describe('/bonjour', () => {
@@ -185,9 +187,10 @@ describe('/bonjour', () => {
 			{ guildId: GUILD_ID, roles: { bureau: BUREAU_ROLE_ID } },
 			{
 				modules: [bonjourModule],
-				i18n: createI18n({ bonjour: bonjourLocales }),
+				i18n: createI18n({ bonjour: bonjourModule.locales }),
 				logger: createLogger('fatal'),
-				alerter: { alert: () => Promise.resolve() }
+				alerter: { alert: () => Promise.resolve() },
+				isAvailable: () => true
 			}
 		);
 		const fake = fakeInteraction({ commandName: 'bonjour', appPermissions: ['ViewChannel'] });
@@ -201,10 +204,18 @@ describe('/bonjour', () => {
 
 **Pour finir** :
 
-1. Adapte [`tests/wiring.test.ts`](tests/wiring.test.ts), qui attend aujourd'hui une liste vide.
+1. Adapte [`tests/wiring.test.ts`](tests/wiring.test.ts), qui attend la liste des modules actifs.
 2. Lance `pnpm docs:permissions` et commite la page. Le lien d'invitation a changé :
    [accorde les nouvelles permissions](docs/exploitation.md#1-créer-lapplication-discord) au bot.
 3. Lance `pnpm run ci`.
+
+Un module qui a besoin de services exporte une fabrique `createX(config, deps)`, que `buildModules` appelle. `deps`
+(`ModuleDeps`, dans [`src/discord/definitions.ts`](src/discord/definitions.ts)) fournit `alerter`, `audit`, `t`, `now` et
+`logger`. `t` traduit en français, pour les messages publics : appelle-le dans les fonctions, pas pendant la construction,
+car les textes ne sont pas encore chargés. D'un adaptateur, un module n'importe que les types.
+
+Un module dont le `start` échoue ou dépasse 30 secondes reste arrêté jusqu'au redémarrage : une alerte part, ses tâches ne
+tournent pas et ses interactions répondent « Un service ne répond pas ». La même réponse est donnée avant la fin de `start`.
 
 Un module peut aussi déclarer des boutons, menus, formulaires (`components`), des tâches planifiées (`jobs`) et un `start`.
 Leurs formes sont dans [`src/discord/definitions.ts`](src/discord/definitions.ts). L'identifiant d'un composant s'écrit
@@ -216,13 +227,10 @@ Leurs formes sont dans [`src/discord/definitions.ts`](src/discord/definitions.ts
   ou un nom de personne. D'une erreur, le journal ne garde que le nom et le code.
 - **Répondre avant d'écrire l'audit.** Discord attend une réponse en 3 secondes, et `audit.record` peut prendre environ
   10 secondes si Supabase est en panne. Réponds, ou appelle `deferReply`, avant.
-- **Le journal d'audit n'est pas encore branché.** `createAuditLog` devra recevoir l'alerteur suivi, `reporter.alerter`, et
-  non l'alerteur brut : sinon l'arrêt n'attend pas ses alertes. Aucun module ne peut l'atteindre aujourd'hui :
-  [`src/app.ts`](src/app.ts) devra l'exposer avec le premier module qui en a besoin.
 - **Deux sortes d'erreurs à lever.** `TransientError` : réessayer a du sens, le membre lit « Un service ne répond pas ».
   `DataError` : il faut une action humaine, le membre reçoit une référence à signaler. Les deux déclenchent une alerte.
-- **Message public en français.** `ctx.t` suit la langue du membre : pour un message visible de tous, il faut
-  `i18n.public`, à passer au module quand il en aura besoin.
+- **Message public en français.** `ctx.t` suit la langue du membre : pour un message visible de tous, prends le `t` des
+  dépendances du module.
 - **Pas de texte dans le code**, pas de `console`, pas de `any` ni de `!`.
 - **Un module n'importe jamais un autre module**, et la logique métier n'importe pas discord.js.
 

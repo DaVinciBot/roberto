@@ -1,0 +1,269 @@
+{
+	"compte": {
+		"description": "Relier un membre du serveur à son compte Notion",
+		"member": "Le membre du serveur",
+		"notion": "Son compte Notion, à choisir dans la liste",
+		"unknownName": "(nom inconnu)",
+		"associer": {
+			"description": "Associer un membre à son compte Notion",
+			"done": "C'est fait : compte Notion {{notion}} associé à {{member}}.",
+			"bot": "Un bot n'a pas de compte Notion. Choisis un membre du Bureau.",
+			"notBureau": "{{member}} n'a pas le rôle du Bureau. Donne-lui ce rôle, puis relance `/compte associer`.",
+			"unknownNotion": "Je ne connais pas ce compte Notion. Relance `/compte associer` et choisis un nom dans la liste proposée sous « notion ». Un compte tout juste ajouté dans Notion n'y paraît que le lendemain.",
+			"same": "Le compte Notion {{notion}} est déjà associé à {{member}} : tu n'as rien à faire.",
+			"memberTaken": "{{member}} a déjà un compte Notion associé : {{current}}. Lance `/compte retirer` sur ce membre, puis recommence.",
+			"notionTaken": "Le compte Notion {{notion}} est déjà associé à {{other}}. Lance `/compte retirer` sur cette personne, puis recommence.",
+			"bothTaken": "{{member}} a déjà un compte Notion associé ({{current}}), et le compte {{notion}} est associé à {{other}}. Lance `/compte retirer` sur ces deux personnes, puis recommence.",
+			"taken": "L'un de ces deux comptes est déjà associé. Lance `/compte retirer` sur {{member}}, puis recommence."
+		},
+		"retirer": {
+			"description": "Défaire l'association d'un membre",
+			"done": "L'association de {{member}} avec Notion est retirée. Ses réglages de rappel personnels sont effacés aussi.",
+			"none": "{{member}} n'a aucun compte Notion associé : il n'y a rien à retirer. Pour en associer un, lance `/compte associer`."
+		}
+	},
+	"form": {
+		"create": "Nouvelle tâche",
+		"edit": "Modifier la tâche",
+		"title": {
+			"label": "Titre",
+			"cut": "Titre trop long, coupé ici. N'y touche pas pour garder le titre entier."
+		},
+		"description": {
+			"label": "Description",
+			"hint": "Tu ne pourras plus la modifier depuis Discord."
+		},
+		"assignees": {
+			"label": "Assignés",
+			"hint": "10 personnes au plus.",
+			"kept": "D'autres assignés, absents de ce menu, restent sur la tâche."
+		},
+		"due": {
+			"label": "Échéance",
+			"hint": "Par exemple : demain, vendredi, 15/01 ou 2027-01-15."
+		},
+		"priority": {
+			"label": "Priorité",
+			"Basse": "🟢 Basse",
+			"Moyenne": "🟡 Moyenne",
+			"Haute": "🔴 Haute",
+			"Urgente": "🟣 Urgente"
+		},
+		"pole": {
+			"label": "Pôle",
+			"kept": "D'autres pôles, absents de ce menu, restent sur la tâche."
+		}
+	},
+	"board": {
+		"title_one": "{{pole}} : {{count}} tâche ouverte",
+		"title_other": "{{pole}} : {{count}} tâches ouvertes",
+		"empty": "Aucune tâche ouverte.",
+		"others_one": "et {{count}} autre",
+		"others_other": "et {{count}} autres",
+		"unassigned": "non assignée",
+		"unknownName": "(nom inconnu)",
+		"untitled": "(sans titre)",
+		"overdue": "**en retard** ({{date}})",
+		"stale": "Notion ne répond pas : données du {{date}}.",
+		"new": "Nouvelle tâche",
+		"open": "Ouvrir une tâche",
+		"mine": "Mes tâches"
+	},
+	"tableau": {
+		"description": "Gérer les tableaux de tâches des pôles",
+		"installer": "Installer le tableau d'un pôle dans un salon",
+		"retirer": "Retirer le tableau d'un pôle",
+		"pole": "Le pôle, à choisir dans la liste",
+		"channel": "Le salon du tableau (par défaut : ici)",
+		"installed": "Tableau du pôle {{pole}} installé dans {{channel}}. Tous ceux qui voient ce salon peuvent lire le tableau, même hors du Bureau.",
+		"category": "{{channel}} n'est pas dans une catégorie autorisée pour les tableaux. Choisis un salon de l'une de ces catégories : {{categories}}.",
+		"hidden": "Le Bureau ne voit pas {{channel}}. Ouvre ce salon au rôle du Bureau, ou choisis un autre salon.",
+		"missing": "Il me manque des permissions dans {{channel}} : {{permissions}}. Ajoute-les-moi dans les réglages du salon, puis recommence.",
+		"taken": "{{channel}} porte déjà le tableau du pôle {{pole}}. Choisis un autre salon, ou lance `/tableau retirer` pour ce pôle.",
+		"notText": "Un tableau s'installe dans un salon textuel. Choisis-en un avec l'option « salon ».",
+		"unknownPole": "Je ne connais pas ce pôle. Relance la commande et choisis-le dans la liste proposée.",
+		"removed": "Tableau du pôle {{pole}} retiré.",
+		"none": "Le pôle {{pole}} n'a pas de tableau : il n'y a rien à retirer."
+	},
+	"tache": {
+		"description": "Créer une tâche dans Notion",
+		"titre": "Le titre de la tâche",
+		"assigne": "Qui s'en occupe",
+		"echeance": "Demain, vendredi, 15/01 ou 2027-01-15",
+		"priorite": "La priorité",
+		"pole": "Le pôle (par défaut : celui du tableau de ce salon)"
+	},
+	"create": {
+		"done": "Tâche créée : {{title}}",
+		"due": "Échéance : {{date}}",
+		"noDue": "Échéance : aucune",
+		"assignees": "Assignés : {{names}}",
+		"nobody": "Assignés : personne",
+		"pole": "Pôle : {{names}}",
+		"noPole": "Pôle : aucun",
+		"priority": "Priorité : {{priority}}",
+		"noPriority": "Priorité : aucune",
+		"choosePole": "Choisir un pôle (facultatif)",
+		"morePoles": "D'autres pôles sont disponibles avec « Modifier ».",
+		"unknownGivenPole": "Je ne connais pas le pôle donné : la tâche est créée sans pôle.",
+		"open": "Ouvrir",
+		"modify": "Modifier",
+		"emptyTitle": "Il manque le titre de la tâche.",
+		"badDate": "Je ne comprends pas l'échéance, ou elle est passée. Écris par exemple : demain, vendredi, 15/01 ou 2027-01-15.",
+		"unlinked": "Sans compte Notion associé : {{members}}. Lance `/compte associer` pour chaque personne, ou retire-la des assignés.",
+		"kept": "Rien n'est créé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"noAnswer": "Notion ne répond pas. La tâche existe peut-être déjà : regarde avec `/taches` ou dans Notion avant de réessayer. Ta saisie est gardée 15 minutes.",
+		"retry": "Réessayer",
+		"gone": "Cette saisie n'est plus disponible. Vérifie dans Notion ce qui a été enregistré, puis recommence si besoin.",
+		"expiredForm": "La saisie de départ de ce formulaire n'est plus disponible : vérifie que la tâche n'existe pas déjà. Ta saisie est gardée, mais ni le pôle ni le lien du message d'origine.",
+		"refused": "Notion a refusé la tâche : elle n'est pas créée. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"unreadable": "La tâche est créée, mais je n'arrive pas à la relire. Vérifie-la dans Notion et ne la recrée pas."
+	},
+	"pole": {
+		"gone": "Cette tâche n'existe plus.",
+		"unknown": "Ce pôle n'existe plus. Utilise « Modifier » pour en choisir un autre."
+	},
+	"taches": {
+		"description": "Lister des tâches",
+		"personne": "Seulement cette personne (sans aucune option : toi ; avec un filtre : tout le monde)",
+		"pole": "Seulement ce pôle",
+		"statut": "Ce statut (par défaut : les tâches ouvertes)",
+		"enRetard": "Seulement les tâches en retard"
+	},
+	"list": {
+		"mine_one": "Mes tâches : {{count}}",
+		"mine_other": "Mes tâches : {{count}}",
+		"all_one": "Tâches : {{count}}",
+		"all_other": "Tâches : {{count}}",
+		"person": "Personne : {{member}}",
+		"pole": "Pôle : {{pole}}",
+		"status": "Statut : {{status}}",
+		"overdue": "En retard seulement",
+		"archived": "Les tâches archivées se voient seulement dans Notion.",
+		"empty": "Aucune tâche.",
+		"poleGone": "Ce pôle n'existe plus.",
+		"page": "Page {{page}} sur {{pages}}",
+		"pick": "Ouvrir une tâche",
+		"previous": "Précédent",
+		"next": "Suivant",
+		"linkSelf": "Ton compte Discord n'est pas associé à un compte Notion : lance `/compte associer`, puis recommence.",
+		"linkOther": "{{member}} n'a pas de compte Notion associé : lance `/compte associer`, puis recommence."
+	},
+	"card": {
+		"status": "Statut",
+		"priority": "Priorité",
+		"noPriority": "Aucune",
+		"due": "Échéance",
+		"noDue": "Aucune",
+		"overdue": "{{date}} (en retard)",
+		"at": "{{date}} à {{time}}",
+		"period": "du {{start}} au {{end}}",
+		"assignees": "Assignés",
+		"nobody": "Personne",
+		"pole": "Pôle",
+		"noPole": "Aucun",
+		"parent": "Tâche parente",
+		"subtasks": "Sous-tâches",
+		"blockedBy": "Bloquée par",
+		"count_one": "{{count}} tâche",
+		"count_other": "{{count}} tâches",
+		"noDescription": "Description indisponible : Notion ne répond pas.",
+		"more": "… (suite dans Notion)",
+		"open": "Ouvrir dans Notion",
+		"inProgress": "En cours",
+		"waiting": "En attente",
+		"done": "Terminée",
+		"modify": "Modifier",
+		"cancel": "Annuler la tâche",
+		"statusMenu": "Changer le statut",
+		"archived": "Tâche archivée : elle se rouvre dans Notion.",
+		"unknown": "Cette tâche n'est plus dans ma liste : elle a été archivée ou supprimée. Regarde dans Notion.",
+		"gone": "Cette tâche n'existe plus.",
+		"badStatus": "Ce statut n'existe plus. Ouvre de nouveau la fiche.",
+		"noAnswer": "Notion ne répond pas. Le changement n'est peut-être pas enregistré : regarde la fiche avant de recommencer.",
+		"reopen": "Voir la fiche",
+		"refused": "Notion a renvoyé une erreur : le changement n'est peut-être pas enregistré. Regarde la fiche avant de recommencer."
+	},
+	"cancel": {
+		"question": "Annuler « {{title}} » ? La tâche passe à « Annulée ». Rien n'est supprimé.",
+		"yes": "Oui, annuler la tâche",
+		"no": "Non, la garder",
+		"moved": "Le statut de la tâche a changé depuis la question : je n'ai rien écrit. La voici à jour."
+	},
+	"edit": {
+		"done": "Tâche modifiée.",
+		"refused": "Notion a renvoyé une erreur : la modification n'est peut-être pas enregistrée. Regarde la fiche avant de réessayer. Ta saisie est gardée 15 minutes.",
+		"typedTitle": "Titre saisi : {{title}}",
+		"typedDue": "Échéance saisie : {{date}}",
+		"unchanged": "Rien n'a changé : je n'ai rien écrit.",
+		"kept": "Rien n'est changé. Ta saisie est gardée 15 minutes : clique sur « Réessayer ».",
+		"noAnswer": "Notion ne répond pas. La modification n'est peut-être pas enregistrée : regarde la fiche avant de réessayer. Ta saisie est gardée 15 minutes.",
+		"lost": "Cette saisie n'est plus disponible. Ouvre la fiche de la tâche, vérifie ce qui a été enregistré, puis recommence si besoin."
+	},
+	"rappels": {
+		"description": "Régler les rappels de tâches",
+		"bureau": "Les rappels communs à tout le bureau",
+		"moi": "Tes rappels à toi",
+		"option": {
+			"actif": "Activer les rappels",
+			"heure": "Heure d'envoi à Paris, de 0 à 23",
+			"avant": "Jours avant l'échéance, par exemple 1,0 (0 : le jour même), ou jamais",
+			"retard": "Jours de relance en retard, par exemple lundi,jeudi, ou jamais",
+			"destination": "Où recevoir les rappels",
+			"assignation": "Prévenir quand quelqu'un d'autre te confie une tâche",
+			"reinitialiser": "Revenir aux réglages du bureau"
+		},
+		"choice": { "dm": "Message privé", "channel": "Salon du pôle", "both": "Les deux" },
+		"destination": {
+			"dm": "message privé",
+			"channel": "salon du pôle",
+			"both": "message privé et salon du pôle"
+		},
+		"weekdays": {
+			"monday": "le lundi",
+			"tuesday": "le mardi",
+			"wednesday": "le mercredi",
+			"thursday": "le jeudi",
+			"friday": "le vendredi",
+			"saturday": "le samedi",
+			"sunday": "le dimanche"
+		},
+		"line": {
+			"enabled": "Activés : {{value}}",
+			"hour": "Heure : {{hour}} h, à Paris",
+			"before": "Avant l'échéance : {{value}}",
+			"late": "En retard : {{value}}",
+			"destination": "Destination : {{value}}",
+			"assignment": "Prévenir d'une assignation : {{value}}"
+		},
+		"yes": "oui",
+		"no": "non",
+		"never": "jamais",
+		"sameDay": "le jour même",
+		"eve": "la veille",
+		"daysAhead_one": "{{count}} jour avant",
+		"daysAhead_other": "{{count}} jours avant",
+		"bureauTitle": "**Rappels du bureau**",
+		"mineTitle": "**Tes rappels**",
+		"own": "(ton réglage)",
+		"fromBureau": "(réglage du bureau)",
+		"bureauDisabled": "Rien ne part tant qu'ils sont désactivés.",
+		"disabledByBureau": "Les rappels sont désactivés pour tout le bureau : rien ne part, quels que soient tes réglages. `/rappels bureau actif:True` les active.",
+		"saved": "C'est noté.",
+		"unlinked": "Ton compte Discord n'est pas associé à un compte Notion : lance `/compte associer`, puis recommence.",
+		"badHour": "« heure » va de 0 à 23, par exemple `9` ou `18`. Rien n'est changé.",
+		"badDays": "Je ne comprends pas « avant ». Donne des nombres de jours de 0 à 60, séparés par des virgules, par exemple `1,0` (la veille et le jour même) ou `7,1`, ou bien `jamais`. Rien n'est changé.",
+		"badWeekdays": "Je ne comprends pas « retard ». Donne des jours de la semaine, par exemple `lundi` ou `lundi,jeudi`, ou bien `jamais`. Rien n'est changé."
+	},
+	"reminder": {
+		"title": "Tes rappels",
+		"mention": "{{member}}, tes rappels :",
+		"today": "aujourd'hui",
+		"tomorrow": "demain",
+		"others_one": "et {{count}} autre : lance `/taches` pour tout voir.",
+		"others_other": "et {{count}} autres : lance `/taches` pour tout voir.",
+		"stale": "Notion ne répond pas : ces données datent de {{time}}.",
+		"assigned": "On t'a confié une tâche.",
+		"closedDms": "{{member}}, je n'arrive pas à t'écrire en message privé : tu ne reçois pas tes rappels. Autorise les messages privés venant de ce serveur, ou lance `/rappels moi destination:Salon du pôle`."
+	}
+}

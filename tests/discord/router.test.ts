@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../src/core/errors.js';
 import type { ModuleDefinition } from '../../src/discord/definitions.js';
 import { fakeInteraction, type FakeInteractionOptions } from '../support/discord.js';
@@ -11,6 +11,7 @@ import {
 	notAllowed,
 	privately,
 	routerFor,
+	routerWith,
 	run,
 	spiedModule
 } from './routerHarness.js';
@@ -248,5 +249,55 @@ describe('au démarrage', () => {
 		];
 
 		expect(() => routerFor(...modules)).not.toThrow();
+	});
+});
+
+describe('module indisponible', () => {
+	const unavailable = privately(i18n.public('core:error.unavailable'));
+
+	it.each<[string, FakeInteractionOptions]>([
+		['slash', clear],
+		['message', { kind: 'message', commandName: 'Épingler' }],
+		['button', button],
+		['menu', { kind: 'menu', customId: 'menage:pick:' }],
+		['modal', { kind: 'modal', customId: 'menage:form:a' }]
+	])('répond en privé à une interaction %s sans rien exécuter', async (_kind, options) => {
+		const { module, spies } = spiedModule();
+		const router = routerWith(() => false, module);
+		const fake = fakeInteraction(options);
+
+		await router.route(fake.interaction);
+
+		expect(fake.reply).toHaveBeenCalledExactlyOnceWith(unavailable);
+		expect(called(spies)).toEqual([]);
+		expect(router.alert).not.toHaveBeenCalled();
+	});
+
+	it('ne propose rien à la saisie semi-automatique', async () => {
+		const { module, spies } = spiedModule();
+		const fake = fakeInteraction({ kind: 'autocomplete', commandName: 'clear' });
+
+		await routerWith(() => false, module).route(fake.interaction);
+
+		expect(fake.respond).toHaveBeenCalledExactlyOnceWith([]);
+		expect(called(spies)).toEqual([]);
+	});
+
+	it("vérifie d'abord les droits du membre", async () => {
+		const { module } = spiedModule();
+		const fake = fakeInteraction({ ...clear, roleIds: [] });
+
+		await routerWith(() => false, module).route(fake.interaction);
+
+		expect(fake.reply).toHaveBeenCalledExactlyOnceWith(notAllowed);
+	});
+
+	it('interroge la disponibilité du module visé', async () => {
+		const isAvailable = vi.fn(() => true);
+		const { module } = spiedModule();
+
+		await routerWith(isAvailable, module).route(fakeInteraction(button).interaction);
+
+		expect(isAvailable).toHaveBeenCalledWith('menage');
 	});
 });

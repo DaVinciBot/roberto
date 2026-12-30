@@ -1,0 +1,6 @@
+# CODEOWNERS — roberto
+# Équipes GitHub plutôt que des personnes : changer de mainteneur se fait dans l'équipe, pas dans chaque dépôt.
+# Par défaut : pôle info
+*                       @DaVinciBot/pole-info
+# CI/CD, gouvernance, supply-chain : mainteneurs
+/.github/               @DaVinciBot/maintainers

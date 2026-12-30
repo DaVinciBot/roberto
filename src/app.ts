@@ -5,7 +5,6 @@
 
 import { Events, Status, type Client, type Guild } from 'discord.js';
 import type { HealthServer } from './adapters/health.js';
-import type { Alerter } from './core/alerter.js';
 import type { Config } from './core/config.js';
 import { DataError, describeError, TransientError } from './core/errors.js';
 import type { I18n } from './core/i18n.js';
@@ -16,7 +15,8 @@ import type { ModuleDefinition } from './discord/definitions.js';
 import { createRouter } from './discord/router.js';
 import { checkStartup } from './discord/startupCheck.js';
 import { syncCommands } from './discord/sync.js';
-import { createPending, createReporter, type Pending, type Reporter } from './reporting.js';
+import { createModuleLifecycle } from './modules.js';
+import { createPending, type Pending, type Reporter } from './reporting.js';
 
 const READY_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 15_000;
@@ -27,7 +27,8 @@ interface AppDeps {
 	modules: readonly ModuleDefinition[];
 	i18n: I18n;
 	logger: Logger;
-	alerter: Alerter;
+	/** Suit les alertes, les siennes et celles des modules, attendues avant de sortir. */
+	reporter: Reporter;
 	client: Client;
 	health: Pick<HealthServer, 'listen' | 'close'>;
 	now: () => Date;
@@ -39,8 +40,11 @@ interface State extends AppDeps {
 	scheduler: Scheduler;
 	/** Étape du démarrage, pour situer son échec. */
 	step: 'health' | 'discord' | 'guild';
-	/** Suit les alertes, attendues avant de sortir. */
-	reporter: Reporter;
+	lifecycle: ReturnType<typeof createModuleLifecycle>;
+	/** Le démarrage a échoué : plus aucune interaction, et le client est fermé. */
+	abandoned: boolean;
+	/** Finit avec `login`, réussi ou non. */
+	loginSettled: Promise<void>;
 	/** Interactions en cours : elles répondent avant la fermeture du client. */
 	interactions: Pending;
 	listening?: Promise<void>;
@@ -84,8 +88,11 @@ async function close(app: State): Promise<void> {
 		app.logger.error('arrêt trop long : sortie forcée');
 		app.exit(1);
 	}, SHUTDOWN_TIMEOUT_MS);
+	// Demandé tout de suite : plus rien ne commence en fond pendant les attentes.
+	const modules = attempt(app, 'modules', () => app.lifecycle.stop());
 	await attempt(app, 'scheduler', () => app.scheduler.stop());
 	await attempt(app, 'interactions', () => app.interactions.drain());
+	await modules;
 	await attempt(app, 'client', () => app.client.destroy());
 	await attempt(app, 'health', async () => {
 		// Fermée avant d'écouter, la sonde écouterait ensuite.
@@ -110,10 +117,10 @@ function attachListeners(app: State): void {
 	const { discord } = app.config;
 	const route = createRouter(
 		{ guildId: discord.guildId, roles: { bureau: discord.bureauRoleId } },
-		{ ...app, alerter: app.reporter.alerter }
+		{ ...app, alerter: app.reporter.alerter, isAvailable: app.lifecycle.isAvailable }
 	);
 	app.client.on(Events.InteractionCreate, (interaction) => {
-		if (!stopping(app)) {
+		if (!stopping(app) && !app.abandoned) {
 			app.interactions.add(route(interaction));
 		}
 	});
@@ -142,7 +149,13 @@ async function connect(app: State): Promise<void> {
 			reject(new TransientError('client Discord pas prêt à temps', 'ReadyTimeout'));
 		}, READY_TIMEOUT_MS);
 	});
-	const connected = Promise.all([app.client.login(app.config.discord.token), ready]);
+	const login = app.client.login(app.config.discord.token);
+	app.loginSettled = login.then(
+		() => undefined,
+		// Traité par `connected`.
+		() => undefined
+	);
+	const connected = Promise.all([login, ready]);
 	try {
 		await Promise.race([connected, limit, app.stopRequested]);
 	} finally {
@@ -192,11 +205,7 @@ async function startModules(app: State, guild: Guild): Promise<void> {
 		if (stopping(app)) {
 			return;
 		}
-		try {
-			await module.start?.(guild);
-		} catch (error) {
-			startupFailed(app, `module/${module.name}`, error);
-		}
+		await app.lifecycle.start(module, guild);
 	}
 }
 
@@ -225,16 +234,25 @@ async function boot(app: State): Promise<void> {
 	}
 }
 
+/**
+ * Seul le premier `destroy` de discord.js agit : appelé pendant `login`, il
+ * laisserait la passerelle s'ouvrir ensuite. Sans l'attendre : ni une connexion
+ * ni une fermeture bloquée ne doivent empêcher la sortie.
+ */
+function closeAbandoned(app: State): void {
+	void app.loginSettled.then(() => attempt(app, 'client', () => app.client.destroy()));
+}
+
 /** Client fermé, donc `/health` à 503. Un arrêt ou une panne coupe l'attente. */
 async function holdBeforeRestart(app: State): Promise<void> {
 	// Un signal reçu pendant l'attente arrête un démarrage qui a échoué : sortie 1.
 	app.failed = true;
+	app.abandoned = true;
 	app.logger.error(
 		{ source: `startup/${app.step}`, delayMs: RESTART_DELAY_MS },
 		'démarrage impossible : nouvel essai après un redémarrage'
 	);
-	// Sans l'attendre : une fermeture bloquée ne doit pas empêcher la sortie.
-	void attempt(app, 'client', () => app.client.destroy());
+	closeAbandoned(app);
 	let timer: NodeJS.Timeout | undefined;
 	const delay = new Promise<void>((resolve) => {
 		timer = setTimeout(resolve, RESTART_DELAY_MS);
@@ -263,21 +281,25 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 	const stopRequested = new Promise<void>((resolve) => {
 		requestStop = resolve;
 	});
-	const reporter = createReporter(deps.alerter, deps.logger);
+	const lifecycle = createModuleLifecycle(deps.modules, {
+		logger: deps.logger,
+		onFailure: (module, error) => {
+			startupFailed(app, `module/${module}`, error);
+		}
+	});
 	const app: State = {
 		...deps,
 		config,
-		scheduler: createScheduler(
-			deps.modules.flatMap((module) => module.jobs),
-			{
-				now: deps.now,
-				onError: (job, error) => {
-					reporter.report(`job/${job}`, error);
-				}
+		lifecycle,
+		scheduler: createScheduler(lifecycle.jobs, {
+			now: deps.now,
+			onError: (job, error) => {
+				deps.reporter.report(`job/${job}`, error);
 			}
-		),
+		}),
 		step: 'health',
-		reporter,
+		abandoned: false,
+		loginSettled: Promise.resolve(),
 		interactions: createPending(),
 		stopRequested,
 		requestStop,
@@ -288,7 +310,7 @@ export function createApp(config: Pick<Config, 'discord'>, deps: AppDeps): App {
 		start: () => start(app),
 		stop: () => shutdown(app, false),
 		crash: (source, error) => {
-			reporter.report(source, error);
+			deps.reporter.report(source, error);
 			return shutdown(app, true);
 		}
 	};

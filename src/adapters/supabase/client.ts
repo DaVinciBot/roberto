@@ -16,7 +16,9 @@ const boundedFetch: typeof fetch = (input, init) => {
 /** Client du schéma `roberto`, sans session : la clé de service suffit. N'envoie rien. */
 export function createSupabase(config: Config['supabase']): RobertoClient {
 	return createClient<Database, 'roberto'>(config.url, config.serviceRoleKey, {
-		db: { schema: 'roberto' },
+		// Sans reprise : `postgrest-js` rejouerait les lectures au-delà du délai et obéirait
+		// à `Retry-After` sans limite.
+		db: { schema: 'roberto', retry: false },
 		auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
 		global: { fetch: boundedFetch }
 	});

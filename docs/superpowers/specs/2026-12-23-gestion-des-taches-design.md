@@ -88,7 +88,9 @@ n'est pas copié.
 - Le tableau ne mentionne personne au sens de Discord : aucune notification. L'épingler se fait à la main.
 - S'il est supprimé, Roberto le republie à la mise à jour suivante. Si le salon n'existe plus, le tableau est retiré.
 
-`/taches` montre en privé ses propres tâches ouvertes. Options : `personne`, `pole`, `statut`, `en-retard`.
+`/taches` montre en privé, sans option, ses propres tâches ouvertes. Options : `personne`, `pole`, `statut`, `en-retard`.
+Avec `pole`, `statut` ou `en-retard`, ce sont les tâches de tout le monde, non assignées comprises ; `personne` limite
+toujours à cette personne.
 
 ### Agir sur une tâche
 
@@ -109,7 +111,8 @@ statuts.
 - « Annuler la tâche », comme « Annulée » dans le menu, demande une confirmation et passe le statut à « Annulée ». Rien n'est supprimé.
 - « En cours » rouvre une tâche terminée ou annulée. Une tâche archivée se rouvre dans Notion.
 - Sept jours après être passée à « Terminée », la tâche passe à « Archivée ». Le délai part du moment où Roberto voit le
-  changement. Une tâche annulée n'est pas archivée.
+  changement ; pour une tâche déjà terminée à l'installation, les sept jours partent de sa première lecture. Une tâche
+  annulée n'est pas archivée.
 
 ### Associer les comptes
 
@@ -144,8 +147,8 @@ Un seul message par personne, par jour et par destination, qui regroupe ses tâc
 - Seul un membre qui a encore `DVBureau` reçoit des rappels. Roberto le vérifie avant l'envoi.
 - Après une panne, le rappel du jour part au redémarrage s'il n'a pas été envoyé. Ceux des jours précédents sont abandonnés.
 - Si les messages privés sont fermés, Roberto le signale une fois dans le salon du pôle, sans titre de tâche.
-- Un message de rappel n'a pas de boutons d'action : Roberto ignore tout ce qui vient d'un message privé. Il contient les
-  liens.
+- Un message de rappel n'a pas de boutons d'action : Roberto ignore tout ce qui vient d'un message privé. En message privé,
+  il contient les liens vers Notion ; dans un salon, aucun.
 
 ## 6. Notion
 

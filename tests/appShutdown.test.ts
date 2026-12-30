@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAuditLog } from '../src/adapters/supabase/audit.js';
+import type { RobertoClient } from '../src/adapters/supabase/client.js';
 import { command } from './discord/fixtures.js';
 import { job, module, never, settle, setup } from './support/app.js';
 import { fakeInteraction } from './support/discord.js';
@@ -31,6 +33,52 @@ describe('arrêt', () => {
 		expect(calls.slice(-2)).toEqual(['destroy', 'close']);
 		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
 		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('attend les modules après les interactions, avant de fermer le client', async () => {
+		let finish: () => void = () => undefined;
+		const stop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+		const { app, discord, exit } = setup([module('a', { stop })]);
+		await app.start();
+
+		const stopped = app.stop();
+		await settle();
+		expect(stop).toHaveBeenCalledOnce();
+		expect(discord.destroy).not.toHaveBeenCalled();
+		finish();
+		await stopped;
+
+		expect(discord.destroy).toHaveBeenCalledOnce();
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	});
+
+	it("attend l'arrêt des autres modules quand l'un échoue, alerte et sort en 1", async () => {
+		let finish: () => void = () => undefined;
+		const slow = () => new Promise<void>((resolve) => (finish = resolve));
+		const { app, discord, exit, sources } = setup([
+			module('a', { stop: () => Promise.reject(new Error()) }),
+			module('b', { stop: slow })
+		]);
+		await app.start();
+
+		const stopped = app.stop();
+		await settle();
+		expect(discord.destroy).not.toHaveBeenCalled();
+		finish();
+		await stopped;
+
+		expect(sources()).toEqual(['shutdown/modules']);
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+	});
+
+	it("force la sortie quand un module ne s'arrête pas", async () => {
+		const { app, exit } = setup([module('a', { stop: never })]);
+		await app.start();
+
+		void app.stop();
+		await vi.advanceTimersByTimeAsync(15_000);
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
 	});
 
 	it("ne s'arrête qu'une fois malgré un second signal", async () => {
@@ -272,6 +320,47 @@ describe("alertes et interactions à l'arrêt", () => {
 		await vi.advanceTimersByTimeAsync(1);
 
 		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+	});
+
+	it("attend l'alerte émise par un module", async () => {
+		const { app, alert, exit } = setup(({ alerter }) => {
+			const run = () => {
+				void alerter.alert({ source: 'a', error: new Error(), reference: 'r' });
+				return Promise.resolve();
+			};
+			return [module('a', { jobs: [job('purge', { run })] })];
+		});
+		const send = heldAlerts(alert);
+		await app.start();
+		await vi.advanceTimersByTimeAsync(1000);
+
+		const stopped = app.stop();
+		await settle();
+		expect(exit).not.toHaveBeenCalled();
+		send[0]?.();
+		await stopped;
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	});
+
+	it("attend l'alerte émise par l'audit", async () => {
+		const { app, alert, exit, reporter, logger } = setup();
+		const send = heldAlerts(alert);
+		const failing = { from: () => ({ insert: () => Promise.reject(new Error()) }) };
+		const audit = createAuditLog(failing as unknown as RobertoClient, {
+			alerter: reporter.alerter,
+			logger
+		});
+		void audit.record({ actorId: '4000', action: 'essai', result: 'success' });
+		await settle();
+
+		const stopped = app.stop();
+		await settle();
+		expect(exit).not.toHaveBeenCalled();
+		send[0]?.();
+		await stopped;
+
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
 	});
 
 	it('laisse finir une interaction en cours avant de fermer le client', async () => {

@@ -172,3 +172,59 @@ describe('loadConfig', () => {
 		}
 	});
 });
+
+describe('loadConfig : bloc des tâches', () => {
+	const tasks: NodeJS.ProcessEnv = {
+		NOTION_TOKEN_FILE: files.fileWith('jeton-notion\n'),
+		NOTION_TASKS_SOURCE_ID: '11111111-1111-4111-8111-111111111111',
+		NOTION_POLES_SOURCE_ID: '22222222222242228222222222222222',
+		TASK_BOARD_CATEGORY_IDS: ' 000000000000000004, 000000000000000005 '
+	};
+
+	it('manque entier : le module est désactivé', () => {
+		expect(loadConfig(valid)).not.toHaveProperty('tasks');
+		expect(loadConfig({ ...valid, TASK_BOARD_CATEGORY_IDS: '  ' })).not.toHaveProperty('tasks');
+	});
+
+	it('complet : il est lu', () => {
+		expect(loadConfig({ ...valid, ...tasks }).tasks).toEqual({
+			notionToken: 'jeton-notion',
+			tasksSourceId: '11111111-1111-4111-8111-111111111111',
+			polesSourceId: '22222222222242228222222222222222',
+			boardCategoryIds: ['000000000000000004', '000000000000000005']
+		});
+	});
+
+	it('partiel : ce qui manque est listé avec les autres fautes', () => {
+		const message = failure({
+			NOTION_TASKS_SOURCE_ID: tasks.NOTION_TASKS_SOURCE_ID,
+			PORT: 'abc'
+		});
+
+		expect(message).toContain('PORT');
+		expect(message).toContain('NOTION_TOKEN_FILE : variable requise');
+		expect(message).toContain('NOTION_POLES_SOURCE_ID : variable requise');
+		expect(message).toContain('TASK_BOARD_CATEGORY_IDS : variable requise');
+		expect(message).not.toContain('NOTION_TASKS_SOURCE_ID');
+	});
+
+	it.each(['NOTION_TASKS_SOURCE_ID', 'NOTION_POLES_SOURCE_ID'])(
+		"refuse un %s qui n'est pas un UUID",
+		(name) => {
+			expect(failure({ ...tasks, [name]: 'pas-un-uuid' })).toContain(`${name} : doit être`);
+		}
+	);
+
+	it.each([',', 'abc', '000000000000000004,abc'])('refuse les catégories %o', (value) => {
+		expect(failure({ ...tasks, TASK_BOARD_CATEGORY_IDS: value })).toContain(
+			'TASK_BOARD_CATEGORY_IDS : doit lister'
+		);
+	});
+
+	it("refuse le jeton dans l'environnement, sans le citer", () => {
+		const message = failure({ NOTION_TOKEN: 'jeton-en-clair' });
+
+		expect(message).toContain("NOTION_TOKEN : secret interdit dans l'environnement");
+		expect(message).not.toContain('jeton-en-clair');
+	});
+});

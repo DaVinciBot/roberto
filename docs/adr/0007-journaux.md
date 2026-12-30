@@ -32,6 +32,11 @@ lecteurs, ni la même durée, ni les mêmes données.
 Les alertes passent par un webhook et non par la connexion du bot : elles partent même s'il est déconnecté de Discord. Si
 Supabase est en panne, l'alerte part quand même sur Discord.
 
+Toute panne alerte dès le premier échec, même passagère : une fois par source et par sorte d'erreur, puis de nouveau à la
+panne suivante et chaque jour tant qu'elle dure, car une alerte peut se perdre. Une création ou un changement de
+tâche sans réponse alerte à chaque échec : rien ne dit quand l'action remarcherait. Dans tous les cas, au plus une alerte
+toutes les 15 minutes par source et par sorte.
+
 Chaque fonctionnalité dit lesquelles de ses actions vont dans l'audit.
 
 ## Options écartées

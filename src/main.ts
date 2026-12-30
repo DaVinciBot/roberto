@@ -3,28 +3,41 @@
 import { createAlerter } from './adapters/alerts.js';
 import { createHealthServer } from './adapters/health.js';
 import { createAlertStore } from './adapters/supabase/alertStore.js';
+import { createAuditLog } from './adapters/supabase/audit.js';
 import { createSupabase } from './adapters/supabase/client.js';
 import { createApp, isConnected, type App } from './app.js';
 import { loadConfig } from './core/config.js';
-import { createI18n } from './core/i18n.js';
 import { createLogger } from './core/logger.js';
 import { createClient } from './discord/client.js';
 import { loadDevelopmentEnv, logStartupFailure } from './environment.js';
+import { loadModules } from './modules.js';
+import { createReporter } from './reporting.js';
 import { buildModules } from './wiring.js';
 
 function assemble(): App {
 	loadDevelopmentEnv(process.env);
 	const config = loadConfig(process.env);
 	const logger = createLogger(config.logLevel);
-	const modules = buildModules();
-	const client = createClient(modules);
 	const now = () => new Date();
-	const store = createAlertStore(createSupabase(config.supabase));
+	const supabase = createSupabase(config.supabase);
+	const store = createAlertStore(supabase);
+	const reporter = createReporter(
+		createAlerter(config.alertWebhookUrl, { store, logger, fetch, now }),
+		logger
+	);
+	const audit = createAuditLog(supabase, { alerter: reporter.alerter, logger });
+	const { modules, i18n } = loadModules((deps) => buildModules(config, deps), {
+		alerter: reporter.alerter,
+		audit,
+		now,
+		logger
+	});
+	const client = createClient(modules);
 	return createApp(config, {
 		modules,
-		i18n: createI18n({}),
+		i18n,
 		logger,
-		alerter: createAlerter(config.alertWebhookUrl, { store, logger, fetch, now }),
+		reporter,
 		client,
 		health: createHealthServer(config.port, () => isConnected(client)),
 		now,

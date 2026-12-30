@@ -16,6 +16,8 @@ import {
 	type ModalSubmitInteraction,
 	type SlashCommandBuilder
 } from 'discord.js';
+import type { Alerter } from '../core/alerter.js';
+import type { AuditLog } from '../core/audit.js';
 import { ConfigError } from '../core/errors.js';
 import type { Translate, TranslationKey } from '../core/i18n.js';
 import type { Logger } from '../core/logger.js';
@@ -113,12 +115,33 @@ export interface JobDefinition extends Described {
 	run(now: Date): Promise<void>;
 }
 
+/** Ce que `wiring.ts` peut donner à un module. */
+export interface ModuleDeps {
+	alerter: Alerter;
+	audit: AuditLog;
+	/** Pour les messages publics : en français. À appeler après la construction. */
+	t: Translate;
+	now: () => Date;
+	logger: Logger;
+}
+
 export interface ModuleDefinition {
+	/** Aussi l'espace de noms de ses textes. */
 	readonly name: string;
+	readonly locales: { readonly fr: object; readonly en?: object };
 	readonly commands: readonly CommandDefinition[];
 	readonly components: readonly ComponentDefinition[];
 	readonly jobs: readonly JobDefinition[];
+	/**
+	 * Rappelé après une `TransientError`, jamais pendant un appel en cours : le refaire ne
+	 * doit rien doubler. Toute autre erreur arrête le module jusqu'au redémarrage.
+	 */
 	start?(guild: Guild): Promise<void>;
+	/**
+	 * Appelé à l'arrêt : ne commence plus rien en fond, et finit quand ce qui était en
+	 * cours l'est. L'arrêt force la sortie s'il dépasse son délai.
+	 */
+	stop?(): Promise<void>;
 }
 
 function validate(subject: string, definition: Described): void {

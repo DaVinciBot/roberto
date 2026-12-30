@@ -75,9 +75,9 @@ describe.each(['staging', 'prod'])('déploiement %s', (environment) => {
 		expect(compose).toContain('\n      NODE_ENV: production\n');
 	});
 
-	it('monte les trois secrets dans le service', () => {
+	it('monte les quatre secrets dans le service', () => {
 		expect(compose).toContain(
-			'\n    secrets: [discord_token, supabase_service_role_key, alert_webhook_url]\n'
+			'\n    secrets: [discord_token, supabase_service_role_key, alert_webhook_url, notion_token]\n'
 		);
 	});
 
@@ -103,7 +103,7 @@ describe.each(['staging', 'prod'])('déploiement %s', (environment) => {
 		expect(Number(grace?.[1]) * 1000).toBeGreaterThan(Number(shutdown?.[1]?.replace('_', '')));
 	});
 
-	it.each(['discord_token', 'supabase_service_role_key', 'alert_webhook_url'])(
+	it.each(['discord_token', 'supabase_service_role_key', 'alert_webhook_url', 'notion_token'])(
 		'passe le secret %s par un fichier',
 		(secret) => {
 			expect(compose).toContain(`${secret.toUpperCase()}_FILE: /run/secrets/${secret}\n`);

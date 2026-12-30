@@ -6,20 +6,20 @@
 import {
 	ApplicationCommand,
 	Collection,
-	MessageFlags,
 	PermissionsBitField,
 	Status,
 	type ApplicationCommandDataResolvable,
 	type Client,
 	type Guild,
 	type Interaction,
-	type InteractionDeferReplyOptions,
-	type InteractionReplyOptions,
 	type TextChannel
 } from 'discord.js';
 import { EventEmitter } from 'node:events';
 import { vi } from 'vitest';
 import type { PermissionName } from '../../src/core/permissions.js';
+import { discordError, fakeResponses } from './discordResponses.js';
+
+export type { SentMessage } from './discordResponses.js';
 
 export const GUILD_ID = '1000';
 export const BUREAU_ROLE_ID = '2000';
@@ -38,70 +38,7 @@ export interface FakeInteractionOptions {
 	readonly customId?: string;
 	/** Remplace le membre, par exemple par la forme brute de l'API. */
 	readonly member?: unknown;
-}
-
-/** Erreur à la manière de Discord : un code, et un message à ne jamais recopier. */
-function discordError(code: number): Error {
-	return Object.assign(new Error("Erreur de l'API Discord"), { name: 'DiscordAPIError', code });
-}
-
-/** Ce que les membres voient d'une réponse. */
-export interface SentMessage {
-	readonly content: string | undefined;
-	readonly private: boolean;
-}
-
-/** Réponses d'une interaction : comme Discord, elle ne se prend en charge qu'une fois. */
-function fakeResponses() {
-	const state = {
-		replied: false,
-		deferred: false,
-		responded: false,
-		ephemeral: null as boolean | null
-	};
-	const sent: SentMessage[] = [];
-	/** Visibilité de l'attente affichée par `deferReply`, tant que rien ne l'a remplacée. */
-	let placeholder: { private: boolean } | undefined;
-	const acknowledge = (change: Partial<typeof state>): Promise<void> => {
-		if (state.replied || state.deferred || state.responded) {
-			return Promise.reject(discordError(40060));
-		}
-		Object.assign(state, change);
-		return Promise.resolve();
-	};
-	const record = ({ content, flags }: InteractionReplyOptions, inherited = placeholder) => {
-		sent.push({ content, private: inherited?.private ?? flags === MessageFlags.Ephemeral });
-	};
-	return {
-		state,
-		sent,
-		reply: vi.fn(async (message: InteractionReplyOptions) => {
-			await acknowledge({ replied: true });
-			record(message);
-		}),
-		deferReply: vi.fn(async (options?: InteractionDeferReplyOptions) => {
-			const hidden = options?.flags === MessageFlags.Ephemeral;
-			await acknowledge({ deferred: true, ephemeral: hidden });
-			placeholder = { private: hidden };
-		}),
-		respond: vi.fn((_choices: unknown) => acknowledge({ responded: true })),
-		/** Le premier après `deferReply` remplace l'attente : Discord ignore alors `Ephemeral`. */
-		followUp: vi.fn((message: InteractionReplyOptions) => {
-			record(message);
-			placeholder = undefined;
-			state.replied = true;
-			return Promise.resolve();
-		}),
-		deleteReply: vi.fn(() => {
-			placeholder = undefined;
-			return Promise.resolve();
-		}),
-		/** Réponses qui modifient le message du composant : elles n'existent que pour lui. */
-		componentOnly: {
-			deferUpdate: vi.fn(() => acknowledge({ deferred: true })),
-			update: vi.fn((_message: unknown) => acknowledge({ replied: true }))
-		}
-	};
+	readonly options?: unknown;
 }
 
 export function fakeInteraction(options: FakeInteractionOptions = {}) {
@@ -120,6 +57,7 @@ export function fakeInteraction(options: FakeInteractionOptions = {}) {
 		),
 		commandName: options.commandName,
 		customId: options.customId,
+		options: options.options,
 		isChatInputCommand: () => kind === 'slash',
 		isMessageContextMenuCommand: () => kind === 'message',
 		isUserContextMenuCommand: () => kind === 'user',
@@ -128,6 +66,10 @@ export function fakeInteraction(options: FakeInteractionOptions = {}) {
 		isAnySelectMenu: () => kind === 'menu',
 		isModalSubmit: () => kind === 'modal'
 	});
+	// Comme discord.js : ces deux sortes d'interaction n'ont pas de `showModal`.
+	if (kind === 'modal' || kind === 'autocomplete') {
+		Reflect.deleteProperty(interaction, 'showModal');
+	}
 	return {
 		interaction: interaction as unknown as Interaction,
 		sent,
@@ -246,12 +188,21 @@ export function fakeAppGuild({ permissions }: FakeStartupOptions = { permissions
 	return { guild, fetch, set };
 }
 
-/** Client dont la connexion réussit aussitôt, sauf si un test remplace `login`. */
+/**
+ * Client dont la connexion réussit aussitôt, sauf si un test remplace `login`.
+ * Comme dans discord.js, seul le premier `destroy` agit : une passerelle ouverte
+ * après lui le reste, et `isReady` ne le montre pas.
+ */
 export function fakeClient(guild: Guild) {
 	const events = new EventEmitter();
 	const shard = { status: Status.Connecting };
-	const state = { ready: false };
+	const state = { open: false, ready: false, destroyed: false };
+	/** La passerelle s'ouvre, sans que le client soit prêt. */
+	const openGateway = () => {
+		state.open = true;
+	};
 	const becomeReady = () => {
+		openGateway();
 		state.ready = true;
 		shard.status = Status.Ready;
 		events.emit('clientReady');
@@ -261,7 +212,10 @@ export function fakeClient(guild: Guild) {
 		return Promise.resolve(token);
 	});
 	const destroy = vi.fn(() => {
-		state.ready = false;
+		if (!state.destroyed) {
+			state.destroyed = true;
+			state.open = false;
+		}
 		return Promise.resolve();
 	});
 	const fetch = vi.fn((_guildId: string) => Promise.resolve(guild));
@@ -270,7 +224,7 @@ export function fakeClient(guild: Guild) {
 		destroy,
 		guilds: { fetch },
 		ws: { shards: new Collection([[0, shard]]) },
-		isReady: () => state.ready
+		isReady: () => state.ready && !state.destroyed
 	});
 	return {
 		client: client as unknown as Client,
@@ -279,6 +233,8 @@ export function fakeClient(guild: Guild) {
 		login,
 		destroy,
 		fetch,
-		becomeReady
+		openGateway,
+		becomeReady,
+		isOpen: () => state.open
 	};
 }

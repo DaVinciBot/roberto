@@ -1,9 +1,9 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { permissionsPage } from '../../scripts/generatePermissions.js';
 import { renderPermissions } from '../../src/discord/permissionsPage.js';
-import { buildModules } from '../../src/wiring.js';
 import { command, component, job, moduleOf, moduleWith } from '../discord/fixtures.js';
 
 const PAGE = new URL('../../docs/permissions.md', import.meta.url);
@@ -15,18 +15,33 @@ afterAll(() => {
 
 describe('docs/permissions.md', () => {
 	it('est égal à ce que les modules déclarent (sinon : pnpm docs:permissions)', () => {
-		expect(readFileSync(PAGE, 'utf8')).toBe(renderPermissions(buildModules()));
+		expect(readFileSync(PAGE, 'utf8')).toBe(permissionsPage());
 	});
 
 	it("n'est pas réécrit à l'import du script, qui l'écrit sur demande", async () => {
 		const before = statSync(PAGE).mtimeMs;
+		vi.resetModules();
 		const { writePermissionsPage } = await import('../../scripts/generatePermissions.js');
 
 		expect(statSync(PAGE).mtimeMs).toBe(before);
 		const target = join(directory, 'permissions.md');
 		expect(existsSync(target)).toBe(false);
 		writePermissionsPage(target);
-		expect(readFileSync(target, 'utf8')).toBe(renderPermissions(buildModules()));
+		expect(readFileSync(target, 'utf8')).toBe(permissionsPage());
+	});
+});
+
+describe("sans aucune variable d'environnement", () => {
+	it('donne la même page', () => {
+		const expected = permissionsPage();
+		const env = process.env;
+		process.env = {};
+		try {
+			expect(permissionsPage()).toBe(expected);
+			expect(permissionsPage()).toBe(readFileSync(PAGE, 'utf8'));
+		} finally {
+			process.env = env;
+		}
 	});
 });
 
