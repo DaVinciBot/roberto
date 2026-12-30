@@ -14,9 +14,11 @@ import type { Task } from '../../src/modules/tasks/domain/task.js';
 import { createTasksModule } from '../../src/modules/tasks/index.js';
 import { captureLogger } from '../adapters/support.js';
 import { CATEGORY_ID, OTHER_POLE, POLE, publicT } from './boards.js';
+import { shownModal } from './createHarness.js';
 import { BUREAU_ROLE_ID, fakeInteraction, GUILD_ID } from './discord.js';
 import { createMemoryRepository } from './memoryRepository.js';
 import { createMemoryStore, deferred, settle, task } from './memoryStore.js';
+import { submitModal, type Answers } from './modalSubmit.js';
 import { config, moduleDeps } from './modules.js';
 
 export const ADA = { discordId: '4001', notionId: 'notion-ada' };
@@ -292,6 +294,21 @@ export async function createRemindersHarness(options: RemindersOptions = {}) {
 		}
 	};
 
+	async function send(
+		fake: ReturnType<typeof fakeInteraction>,
+		{ channelId = '7000', ...extra }: { channelId?: string | undefined; fields?: unknown } = {}
+	) {
+		Object.assign(fake.interaction, { channelId, ...extra });
+		const i18n = createI18n({ tasks: module.locales });
+		const route = createRouter(
+			{ guildId: GUILD_ID, roles: { bureau: BUREAU_ROLE_ID } },
+			{ modules: [module], i18n, logger, alerter: { alert }, isAvailable: () => true }
+		);
+		await route(fake.interaction);
+		await settle();
+		return fake;
+	}
+
 	/** Lance une commande par le routeur, avec les seules permissions déclarées : aucune. */
 	async function command(
 		commandName: string,
@@ -314,15 +331,16 @@ export async function createRemindersHarness(options: RemindersOptions = {}) {
 				}
 			}
 		});
-		Object.assign(fake.interaction, { channelId: '7000' });
-		const i18n = createI18n({ tasks: module.locales });
-		const route = createRouter(
-			{ guildId: GUILD_ID, roles: { bureau: BUREAU_ROLE_ID } },
-			{ modules: [module], i18n, logger, alerter: { alert }, isAvailable: () => true }
-		);
-		await route(fake.interaction);
-		await settle();
-		return fake;
+		return send(fake);
+	}
+
+	/** `/tache`, puis l'envoi de son formulaire. */
+	async function create(answers: Answers, channelId?: string) {
+		const opened = fakeInteraction({ commandName: 'tache', userId: ADA.discordId });
+		await send(opened, { channelId });
+		const { customId, fields } = submitModal(shownModal(opened), answers);
+		const submitted = fakeInteraction({ kind: 'modal', customId, userId: ADA.discordId });
+		return send(submitted, { channelId, fields });
 	}
 
 	return {
@@ -339,6 +357,7 @@ export async function createRemindersHarness(options: RemindersOptions = {}) {
 		tickAt,
 		minutes,
 		command,
+		create,
 		get module() {
 			return module;
 		},

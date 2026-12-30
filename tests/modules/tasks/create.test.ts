@@ -20,9 +20,24 @@ const RETRY = 'tasks:retry:';
 const NO_PING = { parse: [] };
 
 describe('/tache', () => {
+	it('ouvre un formulaire vide avant tout, sans rien créer', async () => {
+		const h = await createCreateHarness();
+		const fake = await h.slash();
+
+		expect(fake.deferReply).not.toHaveBeenCalled();
+		expect(prefilled(shownModal(fake))).toEqual({
+			title: '',
+			description: '',
+			assignees: [],
+			due: '',
+			priority: []
+		});
+		expect(h.created()).toEqual([]);
+	});
+
 	it('crée avec le seul titre, dans le pôle du salon', async () => {
 		const h = await createCreateHarness();
-		const fake = await h.slash({ titre: 'Relancer le partenaire' });
+		const fake = await h.create({ title: 'Relancer le partenaire' });
 
 		expect(h.created()).toEqual([
 			{ title: 'Relancer le partenaire', assigneeIds: [], poleIds: [POLE.id] }
@@ -43,14 +58,13 @@ describe('/tache', () => {
 		expect(h.entries.at(-1)).toMatchObject({ actorId: ACTOR, action: 'task.create' });
 	});
 
-	it('crée avec toutes les options et le titre échappé', async () => {
+	it('crée avec tous les champs et le titre échappé', async () => {
 		const h = await createCreateHarness();
-		const fake = await h.slash({
-			titre: '<@123> **urgent**',
-			assigne: OTHER,
-			echeance: 'vendredi',
-			priorite: 'Haute',
-			pole: OTHER_POLE.id
+		const fake = await h.create({
+			title: '<@123> **urgent**',
+			assignees: [OTHER],
+			due: 'vendredi',
+			priority: ['Haute']
 		});
 
 		expect(h.created()).toEqual([
@@ -59,7 +73,7 @@ describe('/tache', () => {
 				assigneeIds: ['notion-ada'],
 				due: '2026-12-25',
 				priority: 'Haute',
-				poleIds: [OTHER_POLE.id]
+				poleIds: [POLE.id]
 			}
 		]);
 		const { content } = last(fake);
@@ -71,7 +85,7 @@ describe('/tache', () => {
 
 	it("propose de choisir le pôle si le salon n'en a pas, tâche déjà créée", async () => {
 		const h = await createCreateHarness();
-		const fake = await h.slash({ titre: 'Sans pôle' }, PLAIN_CHANNEL);
+		const fake = await h.create({ title: 'Sans pôle' }, PLAIN_CHANNEL);
 
 		expect(h.created()).toHaveLength(1);
 		const sent = last(fake);
@@ -94,7 +108,7 @@ describe('/tache', () => {
 
 	it('garde les pôles donnés entre-temps à la tâche, même pas encore relus', async () => {
 		const h = await createCreateHarness();
-		await h.slash({ titre: 'Sans pôle' }, PLAIN_CHANNEL);
+		await h.create({ title: 'Sans pôle' }, PLAIN_CHANNEL);
 		h.store.edit('new-1', { poleIds: [OTHER_POLE.id] });
 		// Le cache ne l'a pas encore lu : seule la relecture du service le voit.
 		await h.choose('tasks:pole:new-1', POLE.id);
@@ -132,49 +146,22 @@ describe('/tache', () => {
 		// Le lendemain après 4 h, la lecture est complète : les pôles sont relus.
 		h.clock.now = new Date('2026-12-24T12:00:00Z');
 		await h.job('sync');
-		const sent = last(await h.slash({ titre: 'Sans pôle' }, PLAIN_CHANNEL));
+		const sent = last(await h.create({ title: 'Sans pôle' }, PLAIN_CHANNEL));
 
 		const menu = sent.components.find(({ custom_id }) => custom_id.startsWith('tasks:pole:'));
 		expect(menu?.options).toHaveLength(25);
 		expect(sent.content).toContain('« Modifier »');
-	});
-
-	it('ignore un pôle inconnu, et le dit', async () => {
-		const h = await createCreateHarness();
-		const sent = last(await h.slash({ titre: 'Titre', pole: 'inventé' }));
-
-		expect(h.created()).toEqual([{ title: 'Titre', assigneeIds: [], poleIds: [] }]);
-		expect(sent.content).toContain('Je ne connais pas le pôle donné');
-		expect(idOf(sent, 'tasks:pole:')).toBe('tasks:pole:new-1');
-	});
-
-	it('montre la date comprise pendant la saisie de « vendredi »', async () => {
-		const h = await createCreateHarness();
-
-		expect(await h.suggest('echeance', 'vendredi')).toEqual([
-			{ name: 'vendredi 25 décembre 2026', value: '2026-12-25' }
-		]);
-		expect(await h.suggest('echeance', 'bientôt')).toEqual([]);
-		expect(await h.suggest('echeance', '')).toEqual([]);
-		expect(h.store.count('create')).toBe(0);
-	});
-
-	it('propose les pôles sans tenir compte des accents', async () => {
-		const h = await createCreateHarness();
-
-		expect(await h.suggest('pole', 'tresor')).toEqual([{ name: POLE.name, value: POLE.id }]);
-		expect(await h.suggest('pole', '')).toHaveLength(2);
 	});
 });
 
 describe('saisie à corriger', () => {
 	it('rouvre le formulaire rempli après une date invalide ou un assigné non associé', async () => {
 		const h = await createCreateHarness();
-		const fake = await h.slash({
-			titre: 'Préparer le budget',
-			assigne: STRANGER,
-			echeance: 'un jour',
-			priorite: 'Basse'
+		const fake = await h.create({
+			title: 'Préparer le budget',
+			assignees: [STRANGER],
+			due: 'un jour',
+			priority: ['Basse']
 		});
 
 		expect(h.created()).toEqual([]);
@@ -222,7 +209,7 @@ describe('saisie à corriger', () => {
 
 	it('dit après 15 minutes que la saisie est perdue', async () => {
 		const h = await createCreateHarness();
-		const refusal = last(await h.slash({ titre: 'Titre', echeance: 'hier' }));
+		const refusal = last(await h.create({ title: 'Titre', due: 'hier' }));
 		h.clock.now = new Date(h.clock.now.getTime() + 15 * 60_000);
 
 		const late = await h.click(idOf(refusal, RETRY));
@@ -233,7 +220,7 @@ describe('saisie à corriger', () => {
 
 	it("ne rouvre pas la saisie d'une autre personne", async () => {
 		const h = await createCreateHarness();
-		const refusal = last(await h.slash({ titre: 'Titre', echeance: 'hier' }));
+		const refusal = last(await h.create({ title: 'Titre', due: 'hier' }));
 
 		const other = await h.click(idOf(refusal, RETRY), OTHER);
 		expect(other.showModal).not.toHaveBeenCalled();
@@ -254,7 +241,7 @@ describe('saisie à corriger', () => {
 	it('dit que Notion ne répond pas et rend la saisie, sans relancer', async () => {
 		const h = await createCreateHarness();
 		h.store.fail('create', new TransientError('Notion indisponible'));
-		const sent = last(await h.slash({ titre: 'Titre', echeance: '15/01' }));
+		const sent = last(await h.create({ title: 'Titre', due: '15/01' }));
 
 		expect(h.store.count('create')).toBe(1);
 		expect(sent.content).toContain('Notion ne répond pas');

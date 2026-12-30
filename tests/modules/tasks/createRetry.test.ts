@@ -45,7 +45,7 @@ describe('« Réessayer »', () => {
 
 	it('garde la saisie refusée malgré les formulaires ouverts sans envoi', async () => {
 		const h = await createCreateHarness();
-		const refused = last(await h.slash({ titre: 'Titre', echeance: 'hier' }));
+		const refused = last(await h.create({ title: 'Titre', due: 'hier' }));
 		for (let opened = 0; opened < 5; opened += 1) {
 			await h.click(`tasks:new:${OTHER_POLE.id}`);
 		}
@@ -56,9 +56,9 @@ describe('« Réessayer »', () => {
 
 	it('ne dit rien de faux quand cinq autres saisies ont évincé la saisie', async () => {
 		const h = await createCreateHarness();
-		const refused = last(await h.slash({ titre: 'Titre', echeance: 'hier' }));
+		const refused = last(await h.create({ title: 'Titre', due: 'hier' }));
 		for (let sent = 0; sent < 5; sent += 1) {
-			await h.slash({ titre: 'Autre', echeance: 'hier' });
+			await h.create({ title: 'Autre', due: 'hier' });
 		}
 
 		const sent = last(await h.click(idOf(refused, RETRY)));
@@ -104,7 +104,7 @@ describe('alerte', () => {
 		const h = await createCreateHarness();
 		const sent = webhook(h);
 		h.store.fail('create', new DataError('TITRE-SECRET MEMBRE-SECRET', 'validation_error'));
-		await h.slash({ titre: 'TITRE-SECRET', assigne: OTHER });
+		await h.create({ title: 'TITRE-SECRET', assignees: [OTHER] });
 
 		expect(sent()).toHaveLength(1);
 		expect(sent()[0]).toMatch(
@@ -117,7 +117,7 @@ describe('alerte', () => {
 		const h = await createCreateHarness();
 		const sent = webhook(h);
 		h.store.fail('create', unreadable(new DataError('illisible', 'unreadable_page')));
-		await h.slash({ titre: 'TITRE-SECRET' });
+		await h.create({ title: 'TITRE-SECRET' });
 
 		expect(sent()).toHaveLength(1);
 		expect(sent()[0]).toContain('created_unreadable');
@@ -128,9 +128,9 @@ describe('alerte', () => {
 		const h = await createCreateHarness();
 		const sent = webhook(h);
 		h.store.fail('create', unreadable(new TransientError('Notion indisponible')));
-		const reply = last(await h.slash({ titre: 'Titre' }));
+		const reply = last(await h.create({ title: 'Titre' }));
 		h.store.fail('create', new TransientError('Notion indisponible'));
-		await h.slash({ titre: 'Titre' });
+		await h.create({ title: 'Titre' });
 
 		expect(reply.content).toContain('La tâche est créée');
 		expect(sent()).toHaveLength(2);
@@ -143,7 +143,7 @@ describe('Notion refuse', () => {
 	it('rend la saisie et dit que la tâche est refusée', async () => {
 		const h = await createCreateHarness();
 		h.store.fail('create', new DataError('requête refusée par Notion', 'validation_error'));
-		const fake = await h.slash({ titre: 'Titre', echeance: '15/01' }, PLAIN_CHANNEL);
+		const fake = await h.create({ title: 'Titre', due: '15/01' }, PLAIN_CHANNEL);
 		const sent = last(fake);
 
 		expect(fake.sent).toEqual([expect.objectContaining({ private: true })]);
@@ -158,7 +158,7 @@ describe('Notion refuse', () => {
 	it('dit que la tâche existe, sans proposer de réessayer, quand seule la relecture échoue', async () => {
 		const h = await createCreateHarness();
 		h.store.fail('create', new DataError('tâche créée mais illisible', 'created_unreadable'));
-		const sent = last(await h.slash({ titre: 'Titre' }));
+		const sent = last(await h.create({ title: 'Titre' }));
 
 		expect(sent.content).toContain('La tâche est créée');
 		expect(sent.content).toContain('ne la recrée pas');

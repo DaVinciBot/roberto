@@ -26,7 +26,7 @@ async function execute(
 		await replyWithRetry(deps, interaction, { text: t('tasks:create.expiredForm'), draft }, t);
 		return;
 	}
-	await createFromDraft(deps, interaction, draft, { t });
+	await createFromDraft(deps, interaction, draft, t);
 }
 
 export function createCreateModal(deps: CreationDeps): ComponentDefinition {

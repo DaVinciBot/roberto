@@ -106,8 +106,8 @@ describe('« Créer une tâche » sur un message', () => {
 		h.store.fail('create', new Error('TITRE-SECRET DESCRIPTION-SECRETE'));
 		await h.submit(shownModal(retry));
 		h.store.fail('create', new DataError('TITRE-SECRET MEMBRE-SECRET', 'validation_error'));
-		await h.slash({ titre: 'TITRE-SECRET', assigne: OTHER });
-		const done = await h.slash({ titre: 'TITRE-SECRET', assigne: OTHER, pole: POLE.id });
+		await h.create({ title: 'TITRE-SECRET', assignees: [OTHER] });
+		const done = await h.create({ title: 'TITRE-SECRET', assignees: [OTHER] });
 		expect(last(done).content).toContain('POLE-SECRET');
 
 		const traces = `${h.output()}${JSON.stringify([h.entries, h.alert.mock.calls])}`;

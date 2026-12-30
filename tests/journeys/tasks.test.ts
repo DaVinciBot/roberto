@@ -137,7 +137,8 @@ describe('Notion en panne puis rétabli', () => {
 		expect(JSON.stringify(last(list))).toContain('Notion ne répond pas');
 
 		const before = writes(world);
-		const failed = await world.slash(ADA.discordId, 'tache', { options: { titre: TYPED } });
+		const opened = await world.slash(ADA.discordId, 'tache');
+		const failed = await world.submit(ADA.discordId, world.shownModal(opened), { title: TYPED });
 		expect(last(failed).content).toContain('Notion ne répond pas');
 		// Une création n'est jamais relancée seule.
 		expect(writes(world)).toBe(before + 1);

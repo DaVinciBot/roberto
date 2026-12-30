@@ -157,7 +157,7 @@ describe("fiche d'une tâche", () => {
 
 	it("s'ouvre depuis la confirmation d'une création", async () => {
 		const h = await createConsultHarness();
-		const created = last(await h.slash({ titre: 'Neuve' }));
+		const created = last(await h.create({ title: 'Neuve' }));
 		const sent = last(await h.click(idOf(created, 'tasks:card:')));
 		expect(sent.embeds[0]?.title).toBe('Neuve');
 	});

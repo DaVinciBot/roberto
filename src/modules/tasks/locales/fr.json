@@ -86,12 +86,7 @@
 		"none": "Le pôle {{pole}} n'a pas de tableau : il n'y a rien à retirer."
 	},
 	"tache": {
-		"description": "Créer une tâche dans Notion",
-		"titre": "Le titre de la tâche",
-		"assigne": "Qui s'en occupe",
-		"echeance": "Demain, vendredi, 15/01 ou 2027-01-15",
-		"priorite": "La priorité",
-		"pole": "Le pôle (par défaut : celui du tableau de ce salon)"
+		"description": "Créer une tâche dans Notion"
 	},
 	"create": {
 		"done": "Tâche créée : {{title}}",
@@ -105,7 +100,6 @@
 		"noPriority": "Priorité : aucune",
 		"choosePole": "Choisir un pôle (facultatif)",
 		"morePoles": "D'autres pôles sont disponibles avec « Modifier ».",
-		"unknownGivenPole": "Je ne connais pas le pôle donné : la tâche est créée sans pôle.",
 		"open": "Ouvrir",
 		"modify": "Modifier",
 		"emptyTitle": "Il manque le titre de la tâche.",

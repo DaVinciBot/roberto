@@ -16,18 +16,18 @@ n'as pas de rappels.
 
 ## Créer une tâche
 
-**En une commande** : `/tache titre:Relancer le partenaire`. Seul le titre est obligatoire. Tu peux ajouter `assigne`,
-`echeance`, `priorite` et `pole`. Sans `pole`, Roberto prend celui du tableau du salon où tu es.
+**Avec la commande** : `/tache` ouvre un formulaire : titre, description, assignés, échéance, priorité. Seul le titre est
+obligatoire. Le pôle est celui du tableau du salon où tu es ; s'il n'y en a pas, Roberto propose d'en choisir un après la
+création.
 
-**Depuis un message** : clic droit sur le message (sur mobile, appui long), « Applications », « Créer une tâche ». Un
-formulaire s'ouvre avec la première ligne du message comme titre. Le lien du message est ajouté à la tâche, le reste du
+**Depuis un message** : clic droit sur le message (sur mobile, appui long), « Applications », « Créer une tâche ». Le
+même formulaire s'ouvre avec la première ligne du message comme titre. Le lien du message est ajouté à la tâche, le reste du
 message n'est pas copié.
 
 **Depuis un tableau** : bouton « Nouvelle tâche ».
 
-Pour ajouter plusieurs personnes (10 au plus), passe par « Modifier » ou par le formulaire. Une **description** se saisit
-seulement dans le formulaire, donc depuis un message ou un tableau. **Après la création, elle ne se modifie plus depuis
-Discord** : fais-le dans Notion.
+Tu peux assigner 10 personnes au plus. Pour changer de pôle, passe par « Modifier » après la création. **La description ne se
+modifie plus depuis Discord une fois la tâche créée** : fais-le dans Notion.
 
 ### Les échéances comprises
 

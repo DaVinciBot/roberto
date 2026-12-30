@@ -1,7 +1,6 @@
 /*
- * De la saisie à la tâche, pour la commande, le formulaire et le message. La saisie
- * n'est jamais perdue : un refus ou un Notion muet la rendent avec « Réessayer ».
- * Son contenu ne va ni dans les journaux ni dans les alertes.
+ * De la saisie du formulaire à la tâche. Elle n'est jamais perdue : un refus ou un Notion
+ * muet la rendent avec « Réessayer ». Son contenu ne va ni dans les journaux ni dans les alertes.
  */
 
 import {
@@ -45,8 +44,6 @@ export interface CreationDeps {
 	};
 }
 
-type Answered = ChatInputCommandInteraction | ModalSubmitInteraction;
-
 /** La liste d'un pôle, vide s'il n'existe pas ou plus. */
 export function knownPoles({ cache }: CreationDeps, ...ids: (string | undefined)[]): string[] {
 	return cache
@@ -58,7 +55,8 @@ export function knownPoles({ cache }: CreationDeps, ...ids: (string | undefined)
 /** Première réponse obligatoire : rien ne doit être attendu avant. */
 export async function openForm(
 	{ drafts }: CreationDeps,
-	interaction: ButtonInteraction | MessageContextMenuCommandInteraction,
+	interaction:
+		ButtonInteraction | ChatInputCommandInteraction | MessageContextMenuCommandInteraction,
 	draft: Draft,
 	t: Translate
 ): Promise<void> {
@@ -69,7 +67,7 @@ export async function openForm(
 /** Explique, et garde la saisie derrière le bouton « Réessayer ». */
 export async function replyWithRetry(
 	{ drafts }: Pick<CreationDeps, 'drafts'>,
-	interaction: Answered,
+	interaction: ModalSubmitInteraction,
 	{ text, draft, extra = [] }: { text: string; draft: Draft; extra?: readonly ButtonBuilder[] },
 	t: Translate
 ): Promise<void> {
@@ -102,7 +100,7 @@ export function refusal(
  */
 async function replyUncreated(
 	deps: CreationDeps,
-	interaction: Answered,
+	interaction: ModalSubmitInteraction,
 	{ error, draft }: { error: unknown; draft: Draft },
 	t: Translate
 ): Promise<void> {
@@ -124,12 +122,12 @@ async function replyUncreated(
 	await reportFailure(deps, { source: 'tasks/create', error }, answer);
 }
 
-/** L'interaction est déjà différée en privé. `note` complète la confirmation. */
+/** L'interaction est déjà différée en privé. */
 export async function createFromDraft(
 	deps: CreationDeps,
-	interaction: Answered,
+	interaction: ModalSubmitInteraction,
 	draft: Draft,
-	{ t, note }: { t: Translate; note?: string }
+	t: Translate
 ): Promise<void> {
 	const { accounts, cache, service, now } = deps;
 	const checked = checkDraft(draft, accounts, dayOf(now()));
@@ -149,7 +147,7 @@ export async function createFromDraft(
 	const context = { accounts, members: cache.members(), poles: cache.poles() };
 	const { content, components } = confirmation(task, context, t);
 	await interaction.followUp({
-		content: note === undefined ? content : `${content}\n${note}`,
+		content,
 		components,
 		flags: MessageFlags.Ephemeral,
 		allowedMentions: { parse: [] }

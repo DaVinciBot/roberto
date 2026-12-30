@@ -54,19 +54,18 @@ de salons par liste : il demande moins de permissions et ne crée aucun salon.
 
 ### Créer
 
-`/tache titre:Relancer le partenaire` suffit. Options : `assigne`, `echeance`, `priorite`, `pole`.
+`/tache`, sans option, ouvre un formulaire : titre, description, assignés, échéance, priorité. Seul le titre est obligatoire.
 
 - Le pôle est celui du tableau installé dans le salon. S'il n'y en a pas, la confirmation propose de le choisir, sans
   l'imposer.
-- L'échéance accepte `demain`, `vendredi`, `15/01` ou `2027-01-15`. La date comprise est affichée pendant la
-  saisie de la commande, et dans la confirmation pour le formulaire, qui crée la tâche sans étape de plus. Une date
-  sans année désigne la prochaine à venir ; une date passée est refusée. Le fuseau est Europe/Paris.
+- L'échéance accepte `demain`, `vendredi`, `15/01` ou `2027-01-15`. La date comprise est affichée dans la
+  confirmation : le formulaire crée la tâche sans étape de plus. Une date sans année désigne la prochaine à venir ; une
+  date passée est refusée. Le fuseau est Europe/Paris.
 - Sans assigné, la tâche reste non assignée. D'autres personnes s'ajoutent ensuite avec « Modifier ».
 - La confirmation est privée, avec « Ouvrir » et « Modifier ».
 
-**Clic droit sur un message → « Créer une tâche »** ouvre un formulaire : titre, description, assignés, échéance, priorité. Le
-titre est prérempli avec la première ligne du message. Le lien du message est ajouté à la page Notion. Le reste du message
-n'est pas copié.
+**Clic droit sur un message → « Créer une tâche »** ouvre le même formulaire. Le titre est prérempli avec la
+première ligne du message. Le lien du message est ajouté à la page Notion. Le reste du message n'est pas copié.
 
 ### Suivre
 

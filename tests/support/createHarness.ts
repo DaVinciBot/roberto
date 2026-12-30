@@ -32,14 +32,6 @@ export const NAMED_CHANNEL = '111111111111111111';
 /** Un mercredi : « vendredi » désigne le 25 décembre. */
 export const TODAY = new Date('2026-12-23T12:00:00Z');
 
-export interface SlashOptions {
-	readonly titre?: string;
-	readonly assigne?: string;
-	readonly echeance?: string;
-	readonly priorite?: string;
-	readonly pole?: string;
-}
-
 export interface Sent {
 	readonly content: string;
 	readonly allowedMentions: unknown;
@@ -184,30 +176,6 @@ export function targetMessage({ content, channelId = PLAIN_CHANNEL }: MessageDat
 	});
 }
 
-function slashOptions(given: SlashOptions, focused?: { name: string; value: string }) {
-	const names = ['titre', 'assigne', 'echeance', 'priorite', 'pole'];
-	const option = (name: string): string | null => {
-		if (!names.includes(name)) {
-			throw new TypeError(`option inconnue : ${name}`);
-		}
-		return given[name as keyof SlashOptions] ?? null;
-	};
-	return {
-		getString: (name: string, required?: boolean) => {
-			const value = option(name);
-			if (required && value === null) {
-				throw new TypeError(`option absente : ${name}`);
-			}
-			return value;
-		},
-		getUser: (name: string) => {
-			const id = option(name);
-			return id === null ? null : { id };
-		},
-		getFocused: (full?: boolean) => (full ? focused : focused?.value)
-	};
-}
-
 /** Un routeur sur le module du banc des tableaux, avec son propre journal. */
 function routed(boards: ReturnType<typeof createBoardsHarness>) {
 	const { logger, output } = captureLogger();
@@ -252,22 +220,8 @@ export async function createCreateHarness(options: CreateOptions = {}) {
 
 	const base = { appPermissions: [], userId: ACTOR } as const;
 
-	const slash = (given: SlashOptions = {}, channelId = BOARD_CHANNEL) =>
-		send(
-			fakeInteraction({ ...base, commandName: 'tache', options: slashOptions(given) }),
-			channelId
-		);
-
-	async function suggest(name: string, value: string) {
-		const fake = fakeInteraction({
-			...base,
-			kind: 'autocomplete',
-			commandName: 'tache',
-			options: slashOptions({}, { name, value })
-		});
-		await send(fake, BOARD_CHANNEL);
-		return fake.respond.mock.calls[0]?.[0] as { name: string; value: string }[];
-	}
+	const slash = (channelId = BOARD_CHANNEL) =>
+		send(fakeInteraction({ ...base, commandName: 'tache' }), channelId);
 
 	const click = (customId: string, userId: string = ACTOR) =>
 		send(fakeInteraction({ ...base, userId, kind: 'button', customId }), BOARD_CHANNEL);
@@ -285,6 +239,10 @@ export async function createCreateHarness(options: CreateOptions = {}) {
 		return send(fake, BOARD_CHANNEL);
 	}
 
+	/** `/tache`, puis l'envoi de son formulaire. */
+	const create = async (answers: Answers, channelId?: string) =>
+		submit(shownModal(await slash(channelId)), answers);
+
 	async function onMessage(message: MessageData) {
 		const fake = fakeInteraction({ ...base, kind: 'message', commandName: 'Créer une tâche' });
 		const target = targetMessage(message);
@@ -296,5 +254,5 @@ export async function createCreateHarness(options: CreateOptions = {}) {
 	const created = () =>
 		boards.store.calls.filter(({ method }) => method === 'create').map(({ args }) => args[0]);
 
-	return { ...boards, route, output, slash, suggest, click, choose, submit, onMessage, created };
+	return { ...boards, route, output, slash, create, click, choose, submit, onMessage, created };
 }

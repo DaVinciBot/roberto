@@ -31,7 +31,7 @@ describe('envoi des rappels', () => {
 		const h = await harness({ bureau: null });
 
 		await h.tickAt(NINE);
-		await h.command('tache', { titre: 'Confiée', assigne: BOB.discordId });
+		await h.create({ title: 'Confiée', assignees: [BOB.discordId] });
 
 		expect(h.dm().messages).toEqual([]);
 		expect(h.dm(BOB.discordId).messages).toEqual([]);
@@ -494,7 +494,7 @@ describe('arrêt', () => {
 		await stop;
 
 		await h.minutes(1);
-		await h.command('tache', { titre: 'Confiée', assigne: BOB.discordId });
+		await h.create({ title: 'Confiée', assignees: [BOB.discordId] });
 
 		expect(h.dm().messages).toHaveLength(1);
 		expect(h.dm(BOB.discordId).messages).toEqual([]);
@@ -505,7 +505,7 @@ describe('arrêt pendant un avis', () => {
 	it("n'envoie plus rien une fois l'arrêt commencé", async () => {
 		const h = await harness({ tasks: [] });
 		const held = h.lookups.hold();
-		await h.command('tache', { titre: 'T', assigne: BOB.discordId });
+		await h.create({ title: 'T', assignees: [BOB.discordId] });
 
 		const stop = h.module.stop?.();
 		held.release();
@@ -517,7 +517,7 @@ describe('arrêt pendant un avis', () => {
 
 describe("avis d'assignation", () => {
 	const assign = (h: Awaited<ReturnType<typeof harness>>, to = BOB.discordId) =>
-		h.command('tache', { titre: 'Acheter du *café*', assigne: to, echeance: '2026-12-30' });
+		h.create({ title: 'Acheter du *café*', assignees: [to], due: '2026-12-30' });
 
 	it("prévient un nouvel assigné, sauf s'il s'est assigné lui-même", async () => {
 		const h = await harness({ tasks: [] });
@@ -546,7 +546,7 @@ describe("avis d'assignation", () => {
 		async (destination) => {
 			const h = await harness({ tasks: [], board: true, bureau: { destination } });
 
-			await h.command('tache', { titre: 'T', assigne: BOB.discordId, pole: 'pole-tresorerie' });
+			await h.create({ title: 'T', assignees: [BOB.discordId] }, CHANNEL);
 
 			expect(h.dm(BOB.discordId).messages).toHaveLength(1);
 			expect(h.channel().messages).toEqual([]);
@@ -580,7 +580,7 @@ describe("avis d'assignation", () => {
 		const h = await harness({ tasks: [], board: true });
 		h.dm(BOB.discordId).fail(apiError(50007));
 
-		await h.command('tache', { titre: 'T', assigne: BOB.discordId, pole: 'pole-tresorerie' });
+		await h.create({ title: 'T', assignees: [BOB.discordId] }, CHANNEL);
 
 		expect(h.channel().messages).toHaveLength(1);
 		expect(h.channel().messages[0]?.text).not.toContain('confié');

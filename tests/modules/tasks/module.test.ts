@@ -107,21 +107,7 @@ describe('commande /compte', () => {
 			expect.objectContaining({
 				name: 'tache',
 				default_member_permissions: '0',
-				options: [
-					expect.objectContaining({ name: 'titre', required: true, max_length: 200 }),
-					expect.objectContaining({ name: 'assigne', type: 6, required: false }),
-					expect.objectContaining({ name: 'echeance', autocomplete: true }),
-					expect.objectContaining({
-						name: 'priorite',
-						choices: [
-							expect.objectContaining({ name: '🟢 Basse', value: 'Basse' }),
-							expect.objectContaining({ value: 'Moyenne' }),
-							expect.objectContaining({ value: 'Haute' }),
-							expect.objectContaining({ value: 'Urgente' })
-						]
-					}),
-					expect.objectContaining({ name: 'pole', autocomplete: true })
-				]
+				options: []
 			}),
 			expect.objectContaining({
 				name: 'Créer une tâche',

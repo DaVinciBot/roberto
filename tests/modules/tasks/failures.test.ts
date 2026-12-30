@@ -170,7 +170,7 @@ describe('rappels', () => {
 		h.repository.settings.bureau = () => Promise.reject(down());
 		await h.tickAt(NINE);
 		await h.command('rappels', {}, { subcommand: 'bureau' });
-		await h.command('tache', { titre: 'T', assigne: BOB.discordId });
+		await h.create({ title: 'T', assignees: [BOB.discordId] });
 
 		expect(h.webhook.kinds()).toEqual([
 			'tasks/envoi-rappels TransientError 503',
@@ -184,7 +184,7 @@ describe('rappels', () => {
 		h.clock.now = new Date(NINE);
 		const { clear } = h.repository.dmFailures;
 		const assign = async () => {
-			await h.command('tache', { titre: 'T', assigne: BOB.discordId });
+			await h.create({ title: 'T', assignees: [BOB.discordId] });
 			await settle();
 			later(h, 20);
 		};
@@ -394,7 +394,7 @@ describe('Notion muet pendant une action', () => {
 	};
 
 	it.each<[string, 'create' | 'update', (h: Harness) => Promise<unknown>]>([
-		['create', 'create', (h) => h.slash({ titre: 'SECRET' })],
+		['create', 'create', (h) => h.create({ title: 'SECRET' })],
 		['edit', 'update', edit],
 		['status', 'update', (h) => h.click('tasks:status:a:Terminée')]
 	])('%s : chaque échec alerte, au plus toutes les 15 minutes', async (source, method, act) => {
@@ -433,6 +433,6 @@ describe('Notion muet pendant une action', () => {
 		h.alert.mockImplementation(() => new Promise(() => undefined));
 		h.store.fail('create', down());
 
-		expect(last(await h.slash({ titre: 'T' })).content).toContain('Notion ne répond pas');
+		expect(last(await h.create({ title: 'T' })).content).toContain('Notion ne répond pas');
 	});
 });
