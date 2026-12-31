@@ -4,6 +4,8 @@ Fichier généré par `pnpm docs:permissions` : ne pas modifier à la main.
 
 ## Intents
 
+En savoir plus : [Liste des intents et de leurs événements](https://docs.discord.com/developers/events/gateway#list-of-intents), [Guide des intents avec discord.js](https://discordjs.guide/legacy/popular-topics/intents).
+
 ### Guilds
 
 Connaître le serveur, ses salons et ses rôles, et suivre leurs changements.
@@ -18,6 +20,8 @@ Il est toujours demandé par le client.
 - tasks / menage : Vérifier qu'un compte associé a encore le rôle du bureau.
 
 ## Permissions
+
+En savoir plus : [Liste et calcul des permissions](https://docs.discord.com/developers/topics/permissions), [Chaque réglage d'un salon, expliqué sans code](https://support.discord.com/hc/en-us/articles/10543994968087-Channel-Permissions-Settings-101).
 
 ### ViewChannel
 

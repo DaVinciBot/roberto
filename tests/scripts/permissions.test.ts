@@ -90,6 +90,13 @@ describe('renderPermissions', () => {
 		expect(page).not.toContain('client_id');
 	});
 
+	it('renvoie à la documentation de Discord, même sans module', () => {
+		const page = renderPermissions([]);
+
+		expect(page).toContain('(https://docs.discord.com/developers/events/gateway#list-of-intents)');
+		expect(page).toContain('(https://docs.discord.com/developers/topics/permissions)');
+	});
+
 	it('nomme les fonctions qui ont besoin de chaque intent', () => {
 		const modules = [moduleOf({ jobs: [{ ...job, intents: { Guilds: 'Lister les salons' } }] })];
 
